@@ -62,7 +62,7 @@ QUESTION_BANKS.grands = [
   { question: "Quel prophète a reçu le Zabour (les Psaumes) ?", choices: ["Souleiman", "Dawoud", "Moussa", "Zakariya"], answer: 1 },
   { question: "Avec quel fils le prophète Ibrahim a-t-il construit la Kaaba ?", choices: ["Ishaq", "Ismaïl", "Yaqoub", "Youssouf"], answer: 1 },
   { question: "Qui est la première épouse du Prophète ﷺ ?", choices: ["Aïcha", "Khadija", "Hafsa", "Sawda"], answer: 1 },
-  { question: "Qui est le premier calife après le Prophète ﷺ ?", choices: ["Omar", "Othman", "Ali", "Abou Bakr"], answer: 3 },
+  { question: "Qui est devenu le premier calife après la mort du Prophète ﷺ ?", choices: ["Omar", "Othman", "Ali", "Abou Bakr"], answer: 3 },
   { question: "Combien de prophètes sont cités par leur nom dans le Coran ?", choices: ["15", "25", "40", "100"], answer: 1 },
   { question: "Quelle sourate ne commence pas par « Bismillah » ?", choices: ["At-Tawba", "Al-Fatiha", "Yasin", "Al-Mulk"], answer: 0 },
   { question: "Quel prophète est connu pour sa grande patience face à la maladie ?", choices: ["Ayyoub", "Younous", "Loût", "Houd"], answer: 0 },
