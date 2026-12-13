@@ -1199,15 +1199,21 @@ h1, h2 {
 }
 
 .team-screen .choice-key {
-  left: 16px;
-  width: 34px;
-  height: 34px;
-  font-size: 1.1rem;
-  font-weight: 800;
-  color: var(--gold);
-  border-color: var(--gold);
-  border-radius: 8px;
+  left: 14px;
+  width: 40px;
+  height: 40px;
+  font-size: 1.25rem;
+  font-weight: 900;
+  color: #2a1a00;
+  background: var(--gold);
+  border: 3px solid #fff3c4;
+  border-radius: 50%;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
 }
+
+.team-screen .choice-btn.correct .choice-key { background: #7CFF7C; border-color: #e8ffe8; }
+.team-screen .choice-btn.wrong .choice-key { background: #ef9a9a; border-color: #ffe0e0; }
+.team-screen .choices-grid.two-choices .choice-btn { padding-left: 20px; }
 
 .team-screen .choice-btn.correct { background: rgba(46, 125, 50, 0.85); border-color: #7CFF7C; }
 .team-screen .choice-btn.wrong { background: rgba(120, 30, 30, 0.75); opacity: 0.8; }
@@ -1482,3 +1488,4 @@ body:has(.team-screen) #fullscreen-toggle { top: auto; bottom: 16px; }
 .editor-msg { margin: 0; font-weight: 700; }
 .editor-msg.ok { color: #2e7d32; }
 .editor-msg.ko { color: #c62828; }
+.team-screen .choices-grid.two-choices .choice-key { display: none; }

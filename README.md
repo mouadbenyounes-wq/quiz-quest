@@ -33,7 +33,7 @@ On ne perd jamais de points. Chaque équipe a un **joker 50/50** pour tout le ma
 
 ## Clavier
 
-`1`–`4` répondre · `Entrée` suivant · `I` indice · `J` joker 50/50 · `A` / `L` buzzer équipe 1 / équipe 2 · `F` plein écran · `Échap` pause
+`1`–`4` répondre A à D · `Entrée` suivant · `I` indice · `J` joker 50/50 · `A` / `L` buzzer équipe 1 / équipe 2 · `F` plein écran · `Échap` pause
 
 Les petits boutons **+ / −** sur les cartes d'équipe (au survol) servent à corriger un score à la main.
 

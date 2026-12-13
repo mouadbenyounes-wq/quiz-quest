@@ -535,7 +535,7 @@ function renderMenu() {
       <p class="menu-rules">
         On ne perd jamais de points. Chaque bonne réponse allume une lanterne de la salle :
         si toute la salle est illuminée à la fin, tout le monde a gagné !<br>
-        Clavier : 1-4 répondre · Entrée suivant · I indice · J joker 50/50 · ${CONFIG.BUZZER_KEYS.map((k) => k.toUpperCase()).join('/')} buzzer · F plein écran · Échap pause
+        Clavier : 1-4 répondre A-D · Entrée suivant · I indice · J joker 50/50 · ${CONFIG.BUZZER_KEYS.map((k) => k.toUpperCase()).join('/')} buzzer · F plein écran · Échap pause
       </p>
     </div>
   </div>`;
@@ -618,7 +618,7 @@ function renderMatch() {
     }
     const disabled = revealed || off || hidden || m.phase === 'buzz';
     return `<button class="${cls}" data-action="answer" data-index="${i}" ${disabled ? 'disabled' : ''}>
-      <span class="choice-key">${i + 1}</span>${escapeHtml(c)}
+      <span class="choice-key">${'ABCD'[i]}</span>${escapeHtml(c)}
     </button>`;
   }).join('');
 

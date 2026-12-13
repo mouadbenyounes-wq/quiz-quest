@@ -65,7 +65,7 @@
     const choices = q.choices.map((c, i) => {
       const off = s.disabled.includes(i) || s.hidden.includes(i);
       return `<button data-a="answer" data-index="${i}" class="${i === q.answer ? 'good' : ''} ${off ? 'off' : ''}"
-        ${!answering || off ? 'disabled' : ''}>${i + 1}. ${esc(c)} ${i === q.answer ? '✅' : ''}</button>`;
+        ${!answering || off ? 'disabled' : ''}>${'ABCD'[i]}. ${esc(c)} ${i === q.answer ? '✅' : ''}</button>`;
     }).join('');
 
     root.innerHTML = head + `
@@ -84,7 +84,7 @@
         <button data-a="toggle-pause">${s.paused ? 'Reprendre' : 'Pause'}</button>
         ${s.teams.map((t, i) => `<button data-a="adjust-score" data-team="${i}" data-delta="1">+1 ${esc(t.name)}</button>`).join('')}
       </div>
-      <p class="muted">Clic sur une réponse = l'équipe qui a la main répond. Clavier : <kbd>1</kbd>-<kbd>4</kbd> <kbd>Entrée</kbd> <kbd>I</kbd> <kbd>J</kbd> <kbd>A</kbd>/<kbd>L</kbd> buzzer.</p>`;
+      <p class="muted">Clic sur une réponse = l'équipe qui a la main répond. Clavier : <kbd>1</kbd>-<kbd>4</kbd> (A-D) <kbd>Entrée</kbd> <kbd>I</kbd> <kbd>J</kbd> <kbd>A</kbd>/<kbd>L</kbd> buzzer.</p>`;
   }
 
   root.addEventListener('click', (e) => {
