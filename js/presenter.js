@@ -80,11 +80,12 @@
         ${s.phase === 'buzz' ? s.teams.map((t, i) => `<button class="primary" data-a="buzz" data-team="${i}">🔔 ${esc(t.name)} a buzzé</button>`).join('') : ''}
         ${q.clues ? `<button data-a="clue" ${s.phase === 'answer' && s.cluesShown < q.clues.length ? '' : 'disabled'}>Indice suivant <kbd>I</kbd></button>` : ''}
         <button data-a="joker" ${answering && q.choices.length === 4 && s.teams[s.answering].joker ? '' : 'disabled'}>Joker 50/50 <kbd>J</kbd></button>
-        <button class="primary" data-a="next" ${s.phase === 'reveal' ? '' : 'disabled'}>Suivant <kbd>Entrée</kbd></button>
+        <button data-a="add-time" ${answering && s.timeLeft != null ? '' : 'disabled'}>+10 s <kbd>T</kbd></button>
+        <button class="primary" data-a="next" ${s.phase === 'reveal' || s.phase === 'missed' || s.timedOut ? '' : 'disabled'}>${s.phase === 'missed' ? `Donner la main à ${esc(s.teams[1 - s.answering].name)}` : 'Suivant'} <kbd>Entrée</kbd></button>
         <button data-a="toggle-pause">${s.paused ? 'Reprendre' : 'Pause'}</button>
         ${s.teams.map((t, i) => `<button data-a="adjust-score" data-team="${i}" data-delta="1">+1 ${esc(t.name)}</button>`).join('')}
       </div>
-      <p class="muted">Clic sur une réponse = l'équipe qui a la main répond. Clavier : <kbd>1</kbd>-<kbd>4</kbd> (A-D) <kbd>Entrée</kbd> <kbd>I</kbd> <kbd>J</kbd> <kbd>A</kbd>/<kbd>L</kbd> buzzer.</p>`;
+      <p class="muted">Clic sur une réponse = l'équipe qui a la main répond. Clavier : <kbd>1</kbd>-<kbd>4</kbd> (A-D) <kbd>Entrée</kbd> <kbd>T</kbd> +10 s <kbd>I</kbd> <kbd>J</kbd> <kbd>A</kbd>/<kbd>L</kbd> buzzer.</p>`;
   }
 
   root.addEventListener('click', (e) => {
@@ -100,6 +101,7 @@
     if (n !== -1) send('answer', { index: n });
     else if (k === 'enter' || k === ' ') { e.preventDefault(); send('next'); }
     else if (k === 'i') send('clue');
+    else if (k === 't' || k === '+') send('add-time');
     else if (k === 'j') send('joker');
     else if (k === 'a') send('buzz', { team: 0 });
     else if (k === 'l') send('buzz', { team: 1 });

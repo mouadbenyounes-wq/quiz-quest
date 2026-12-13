@@ -91,6 +91,7 @@ const state = {
   custom: loadCustom(),
   match: null,
   timeLeft: null,
+  timerMax: null,     // durée de référence de la barre du chrono (augmente avec +10 s)
   timerHandle: null,
   paused: false,
   editorBank: 'petits',
@@ -209,6 +210,7 @@ function startQuestion() {
   m.hidden = [];
   m.cluesShown = 1;
   m.lastSelected = null;
+  m.timedOut = false;
 
   if (round.kind === 'buzzer') {
     m.players = m.teams.map(takePlayer);
@@ -254,6 +256,7 @@ function answer(index) {
   if (m.phase !== 'answer' && m.phase !== 'steal') return;
   if (m.disabled.includes(index) || m.hidden.includes(index)) return;
   stopTimer();
+  m.timedOut = false;
 
   const round = currentRound();
   const team = m.teams[m.answering];
@@ -282,19 +285,15 @@ function answer(index) {
   const timeout = index < 0;
 
   if (m.phase === 'answer' && round.steal(m) > 0) {
+    // On attend l'animateur (Suivant / Entrée) avant de donner la main à l'autre équipe.
     if (!timeout) m.disabled.push(index);
-    m.phase = 'steal';
-    m.answering = 1 - m.answering;
-    if (q.clues) m.cluesShown = q.clues.length;
-    const other = m.teams[m.answering];
-    const p = m.players[m.answering];
-    m.message = {
-      type: 'ko',
-      text: `${timeout ? 'Temps écoulé' : 'Presque'} ! ${p ? p.name + ' (' + other.name + ')' : other.name}, à vous d'essayer (+${round.steal(m)})`
-    };
+    m.phase = 'missed';
     m.lastSelected = null;
-    if (Scene3D.isReady()) Scene3D.setActiveTeam(m.answering);
-    startTimer();
+    state.timeLeft = null;
+    const other = m.teams[1 - m.answering];
+    m.message = { type: 'ko', text: `${timeout ? 'Temps écoulé' : 'Presque'} ! La main passe à ${other.name}…` };
+    if (Scene3D.isReady()) Scene3D.setActiveTeam(null);
+    render();
     return;
   }
 
@@ -302,9 +301,52 @@ function answer(index) {
   reveal();
 }
 
+function startSteal() {
+  const m = state.match;
+  const round = currentRound();
+  m.phase = 'steal';
+  m.answering = 1 - m.answering;
+  if (m.question.clues) m.cluesShown = m.question.clues.length;
+  const other = m.teams[m.answering];
+  const p = m.players[m.answering];
+  m.message = { type: 'info', text: `${p ? p.name + ' (' + other.name + ')' : other.name}, à vous d'essayer (+${round.steal(m)})` };
+  if (Scene3D.isReady()) Scene3D.setActiveTeam(m.answering);
+  startTimer();
+}
+
+// Chrono à zéro : rien ne se passe tout seul, l'animateur choisit
+// Suivant (on applique la fin du temps) ou +10 s (l'équipe continue).
+function onTimeUp() {
+  const m = state.match;
+  stopTimer();
+  state.timeLeft = 0;
+  m.timedOut = true;
+  m.message = { type: 'ko', text: '⏱ Temps écoulé ! +10 s pour laisser un peu de temps, ou Suivant pour continuer.' };
+  SoundEngine.wrong();
+  render();
+}
+
+function addTime() {
+  const m = state.match;
+  if (state.screen !== 'match' || state.paused || !m) return;
+  if (m.phase !== 'answer' && m.phase !== 'steal') return;
+  if (state.timeLeft == null) return; // mode « temps libre »
+  state.timeLeft += 10;
+  state.timerMax = Math.max(state.timerMax || 0, state.timeLeft);
+  if (m.timedOut) {
+    m.timedOut = false;
+    const team = m.teams[m.answering];
+    m.message = { type: 'info', text: `⏱ +10 secondes pour ${team.name} !` };
+  }
+  SoundEngine.lantern();
+  render();
+  runTimer();
+}
+
 function reveal() {
   const m = state.match;
   m.phase = 'reveal';
+  m.timedOut = false;
   stopTimer();
   state.timeLeft = null;
   if (m.question.clues) m.cluesShown = m.question.clues.length;
@@ -315,7 +357,10 @@ function reveal() {
 function next() {
   const m = state.match;
   if (state.screen === 'roundintro') { startQuestion(); return; }
-  if (state.screen !== 'match' || m.phase !== 'reveal') return;
+  if (state.screen !== 'match') return;
+  if (m.timedOut) { answer(-1); return; }
+  if (m.phase === 'missed') { startSteal(); return; }
+  if (m.phase !== 'reveal') return;
   m.q++;
   if (m.q >= currentRound().count(state.setup)) {
     m.q = 0;
@@ -380,6 +425,7 @@ function questionDuration() {
 
 function startTimer() {
   state.timeLeft = questionDuration();
+  state.timerMax = state.timeLeft;
   render();
   runTimer();
 }
@@ -390,17 +436,16 @@ function stopTimer() {
 
 function runTimer() {
   stopTimer();
-  if (state.timeLeft == null || state.paused) return;
+  if (state.timeLeft == null || state.paused || (state.match && state.match.timedOut)) return;
   state.timerHandle = setInterval(() => {
     state.timeLeft -= 1;
     if (state.timeLeft <= 0) {
-      stopTimer();
-      answer(-1);
+      onTimeUp();
     } else {
       // Mise à jour légère : un render() complet relancerait les animations d'apparition.
       const fill = document.querySelector('.timer-fill');
       const secs = document.querySelector('.timer-secs');
-      if (fill) fill.style.width = (state.timeLeft / questionDuration()) * 100 + '%';
+      if (fill) fill.style.width = (state.timeLeft / state.timerMax) * 100 + '%';
       if (secs) secs.textContent = state.timeLeft;
       if (state.timeLeft <= 5) SoundEngine.tick();
       publish();
@@ -535,7 +580,7 @@ function renderMenu() {
       <p class="menu-rules">
         On ne perd jamais de points. Chaque bonne réponse allume une lanterne de la salle :
         si toute la salle est illuminée à la fin, tout le monde a gagné !<br>
-        Clavier : 1-4 répondre A-D · Entrée suivant · I indice · J joker 50/50 · ${CONFIG.BUZZER_KEYS.map((k) => k.toUpperCase()).join('/')} buzzer · F plein écran · Échap pause
+        Clavier : 1-4 répondre A-D · Entrée suivant · T +10 s · I indice · J joker 50/50 · ${CONFIG.BUZZER_KEYS.map((k) => k.toUpperCase()).join('/')} buzzer · F plein écran · Échap pause
       </p>
     </div>
   </div>`;
@@ -565,7 +610,7 @@ function renderRoundIntro() {
 function renderTeamCard(t, i) {
   const m = state.match;
   const revealed = m.phase === 'reveal';
-  const active = !revealed && m.answering === i;
+  const active = !revealed && m.phase !== 'missed' && m.answering === i;
   const buzzing = m.phase === 'buzz';
   const player = m.players[i];
   const canJoker = active && t.joker && m.question.choices.length === 4 && (m.phase === 'answer' || m.phase === 'steal');
@@ -593,6 +638,7 @@ function renderMatch() {
   const q = m.question;
   const revealed = m.phase === 'reveal';
   const roundCount = round.count(state.setup);
+  const last = m.q + 1 >= roundCount && m.r + 1 >= m.rounds.length;
 
   let bubble = `<div class="speech-bubble team-question">${escapeHtml(q.question)}</div>`;
   if (q.clues) {
@@ -616,21 +662,26 @@ function renderMatch() {
       else if (i === m.lastSelected) cls += ' wrong';
       else cls += ' faded';
     }
-    const disabled = revealed || off || hidden || m.phase === 'buzz';
+    const disabled = revealed || off || hidden || m.phase === 'buzz' || m.phase === 'missed';
     return `<button class="${cls}" data-action="answer" data-index="${i}" ${disabled ? 'disabled' : ''}>
       <span class="choice-key">${'ABCD'[i]}</span>${escapeHtml(c)}
     </button>`;
   }).join('');
 
-  const timerHtml = state.timeLeft != null && !revealed
-    ? `<div class="team-timer"><div class="timer-bar"><div class="timer-fill" style="width:${(state.timeLeft / questionDuration()) * 100}%"></div></div><span class="timer-secs">${state.timeLeft}</span></div>`
+  const timerHtml = state.timeLeft != null && (m.phase === 'answer' || m.phase === 'steal')
+    ? `<div class="team-timer"><div class="timer-bar"><div class="timer-fill" style="width:${(state.timeLeft / state.timerMax) * 100}%"></div></div><span class="timer-secs">${state.timeLeft}</span>
+        <button class="add-time-btn" data-action="add-time" title="Ajouter 10 secondes (touche T)">+10 s</button></div>`
     : '';
+
+  // L'animateur garde la main : bouton pour passer à l'étape suivante.
+  let nextBtn = '';
+  if (revealed) nextBtn = last ? 'Voir les résultats 🏆' : 'Question suivante ▶';
+  else if (m.phase === 'missed') nextBtn = `Donner la main à ${escapeHtml(m.teams[1 - m.answering].name)} ▶`;
+  else if (m.timedOut) nextBtn = 'Continuer ▶';
 
   const explain = revealed
     ? `<div class="team-explain">✅ Réponse : <strong>${escapeHtml(q.choices[q.answer])}</strong>${q.explain ? `<br><span>${escapeHtml(q.explain)}</span>` : ''}</div>`
     : '';
-
-  const last = m.q + 1 >= roundCount && m.r + 1 >= m.rounds.length;
 
   return `
   <div class="screen team-screen">
@@ -650,7 +701,7 @@ function renderMatch() {
       ${explain}
       ${timerHtml}
       <div class="choices-grid ${q.choices.length === 2 ? 'two-choices' : ''}">${choicesHtml}</div>
-      ${revealed ? `<button class="btn-primary team-next" data-action="next">${last ? 'Voir les résultats 🏆' : 'Suivant ▶'}</button>` : ''}
+      ${nextBtn ? `<button class="btn-primary team-next" data-action="next">${nextBtn}</button>` : ''}
     </div>
   </div>`;
 }
@@ -862,7 +913,7 @@ function publish() {
     Object.assign(snap, {
       round: { title: round.title, icon: round.icon, rules: round.rules(), index: m.r, count: m.rounds.length, q: m.q, qCount: round.count(state.setup) },
       teams: m.teams.map((t) => ({ name: t.name, color: t.color, score: t.score, joker: t.joker })),
-      phase: m.phase, answering: m.answering,
+      phase: m.phase, answering: m.answering, timedOut: !!m.timedOut,
       players: m.players.map((p) => p && p.name),
       question: m.question, cluesShown: m.cluesShown, disabled: m.disabled, hidden: m.hidden,
       message: m.message, lit: m.lit, goal: m.goal
@@ -887,6 +938,7 @@ function handleAction(action, data) {
   switch (action) {
     case 'start-match': startMatch(); break;
     case 'next': next(); break;
+    case 'add-time': addTime(); break;
     case 'answer': answer(Number(data.index)); break;
     case 'buzz': buzz(Number(data.team)); break;
     case 'clue': nextClue(); break;
@@ -904,7 +956,10 @@ function handleAction(action, data) {
       saveSetup();
       const m = state.match;
       // En pause pendant une question : le chrono repart avec la nouvelle durée à la reprise.
-      if (state.screen === 'match' && m && (m.phase === 'answer' || m.phase === 'steal')) state.timeLeft = questionDuration();
+      if (state.screen === 'match' && m && (m.phase === 'answer' || m.phase === 'steal')) {
+        m.timedOut = false;
+        state.timeLeft = state.timerMax = questionDuration();
+      }
       render();
       break;
     }
@@ -983,6 +1038,7 @@ document.addEventListener('keydown', (e) => {
   const n = ['1', '2', '3', '4'].indexOf(key);
   if (n !== -1 && n < state.match.question.choices.length) answer(n);
   else if (key === 'i') nextClue();
+  else if (key === 't' || key === '+') addTime();
   else if (key === 'j') useJoker(null);
   else if (CONFIG.BUZZER_KEYS.includes(key)) buzz(CONFIG.BUZZER_KEYS.indexOf(key));
 });

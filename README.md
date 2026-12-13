@@ -29,11 +29,11 @@ Sans les scripts : `python3 -m http.server 8000` dans ce dossier, puis ouvre `ht
 | 🔔 Buzzer | Un joueur de chaque équipe, le premier qui buzze répond | +2, ou +1 pour l'autre équipe |
 | ⭐ Question finale | Une question par équipe | Points doublés |
 
-On ne perd jamais de points. Chaque équipe a un **joker 50/50** pour tout le match. Après chaque question, la bonne réponse (et parfois une explication) s'affiche : le jeu attend que tu appuies sur **Entrée** pour continuer.
+On ne perd jamais de points. Chaque équipe a un **joker 50/50** pour tout le match. Rien ne passe tout seul : après une erreur, c'est l'animateur qui donne la main à l'autre équipe ; quand le chrono arrive à zéro, le jeu attend (**T** ou **+10 s** pour donner 10 secondes de plus, **Entrée** pour continuer) ; après la réponse, il attend **Entrée** pour passer à la question suivante.
 
 ## Clavier
 
-`1`–`4` répondre A à D · `Entrée` suivant · `I` indice · `J` joker 50/50 · `A` / `L` buzzer équipe 1 / équipe 2 · `F` plein écran · `Échap` pause
+`1`–`4` répondre A à D · `Entrée` suivant · `T` +10 secondes · `I` indice · `J` joker 50/50 · `A` / `L` buzzer équipe 1 / équipe 2 · `F` plein écran · `Échap` pause
 
 Les petits boutons **+ / −** sur les cartes d'équipe (au survol) servent à corriger un score à la main.
 
