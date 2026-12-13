@@ -1,54 +1,57 @@
 # Quiz Quest
 
-RPG tour par tour éducatif : pour attaquer, il faut répondre juste à une question posée par l'ennemi. Une bonne réponse = tu attaques. Une mauvaise réponse (ou le temps écoulé) = l'ennemi attaque.
+Quiz équipe contre équipe sur la religion, pour les enfants de 7 à 15 ans, pensé pour être projeté (vidéoprojecteur) pendant une activité. La Lanterne du Savoir pose les questions, les équipes répondent à tour de rôle, et chaque bonne réponse allume une lanterne de la salle : si toute la salle est illuminée à la fin, tout le monde a gagné.
 
 ## Lancer le jeu
 
-La scène de combat en 3D (voir plus bas) charge des fichiers `.glb`, ce que les navigateurs bloquent sur une page ouverte en double-clic (`file://`). Il faut donc servir le dossier via un petit serveur local :
+- **Mac** : double-clique `Lancer le jeu (Mac).command`.
+- **Windows** : double-clique `Lancer le jeu (Windows).bat` (Python doit être installé).
 
-```bash
-cd rpg
-python3 -m http.server 8000
-```
+Le navigateur s'ouvre sur `http://localhost:8000`. Garde la petite fenêtre noire ouverte pendant la partie ; ferme-la pour arrêter le jeu. Appuie sur **F** pour passer en plein écran.
 
-Puis ouvre `http://localhost:8000` dans ton navigateur. Si Python n'est pas installé, n'importe quel serveur statique fait l'affaire (`npx serve`, l'extension "Live Server" de VS Code, etc.).
+Le jeu fonctionne sans internet (police, 3D et sons sont dans le dossier). En local, il n'y a pas de mot de passe.
 
-Si le chargement 3D échoue (pas d'internet la première fois pour Three.js si tu n'as pas les fichiers dans `js/vendor/`, navigateur trop ancien, etc.), le jeu bascule automatiquement sur des sprites emoji — il reste jouable dans tous les cas.
+Sans les scripts : `python3 -m http.server 8000` dans ce dossier, puis ouvre `http://localhost:8000`. (Ouvrir `index.html` en double-clic ne marche pas : le navigateur bloque le chargement des fichiers 3D.)
 
-## Modifier les questions
+## Préparer le match (menu)
 
-Fichier : `js/data/questions.js`
+- **Équipes** : nom de chaque équipe et, si tu veux, les prénoms des joueurs, avec leur tranche d'âge (7-10 ans ou 11-15 ans). Le jeu appelle les joueurs à tour de rôle et pose à chacun une question de son niveau. Sans prénoms, il utilise le niveau choisi juste en dessous.
+- **Manches** : la manche Questions est toujours là ; Vrai ou Faux, Qui suis-je ?, Buzzer et Question finale peuvent être activées ou non.
+- **Temps pour répondre** : libre, 30 s ou 15 s (modifiable aussi pendant la pause).
 
-Les questions sont classées par matière. Pour ajouter une question dans une matière existante :
+## Les manches
 
-```js
-{ question: "Ma question ?", choices: ["Réponse A", "Réponse B", "Réponse C", "Réponse D"], answer: 2 }
-```
+| Manche | Principe | Points |
+|---|---|---|
+| 🏮 Questions | À tour de rôle, 4 réponses au choix | +2, ou +1 si l'autre équipe rattrape une erreur |
+| ⚖️ Vrai ou Faux | Une phrase, vrai ou faux ? | +1 |
+| ❓ Qui suis-je ? | Les indices apparaissent un par un (touche I) | +3 / +2 / +1 selon le nombre d'indices |
+| 🔔 Buzzer | Un joueur de chaque équipe, le premier qui buzze répond | +2, ou +1 pour l'autre équipe |
+| ⭐ Question finale | Une question par équipe | Points doublés |
 
-`answer` est l'index (0 à 3) de la bonne réponse dans `choices`.
+On ne perd jamais de points. Chaque équipe a un **joker 50/50** pour tout le match. Après chaque question, la bonne réponse (et parfois une explication) s'affiche : le jeu attend que tu appuies sur **Entrée** pour continuer.
 
-Pour ajouter une nouvelle matière, crée une nouvelle clé dans `QUESTION_BANKS` (et son libellé dans `SUBJECT_LABELS`).
+## Clavier
 
-## Modifier les ennemis
+`1`–`4` répondre · `Entrée` suivant · `I` indice · `J` joker 50/50 · `A` / `L` buzzer équipe 1 / équipe 2 · `F` plein écran · `Échap` pause
 
-Fichier : `js/data/enemies.js`
+Les petits boutons **+ / −** sur les cartes d'équipe (au survol) servent à corriger un score à la main.
 
-Chaque ennemi pioche ses questions dans la matière indiquée par `subject`. Tu peux changer l'ordre, les PV (`hp`), l'attaque (`atk`), ou ajouter de nouveaux ennemis.
+## Vue animateur (2e écran)
 
-## Réglages de difficulté
+Bouton **📺 Vue animateur** dans le menu ou la pause. Elle s'ouvre dans une nouvelle fenêtre : mets la fenêtre principale du jeu sur le vidéoprojecteur et garde la vue animateur sur l'écran du portable. Elle montre la bonne réponse, les indices à venir et l'explication avant tout le monde, et permet de piloter le jeu (réponses, indices, joker, buzzer, suivant, pause).
 
-Fichier : `js/config.js` — durée du chrono, PV/attaque de départ du héros, bonus de montée de niveau, bonus de série (streak).
+## Ajouter des questions
 
-## Décor et personnages 3D
+- **Dans le jeu** : menu → **✏️ Mes questions**. Les questions ajoutées sont gardées dans le navigateur. **Exporter** crée un fichier `.json` à **importer** sur un autre ordinateur (celui du vidéoprojecteur, par exemple).
+- **Dans le code** : `js/data/questions.js` (banques `petits`, `grands`, `vraifaux`, `quisuisje`, avec le format expliqué en haut du fichier).
 
-Fichier : `js/scene3d.js`. Décor et personnages viennent de trois packs CC0 de [Kenney](https://kenney.nl) (voir le `LICENSE.txt` de chaque dossier) :
+## Réglages
 
-- `assets/kenney-mini-arena/` — sol, bannière, trophée, héros (`character-soldier.glb`)
-- `assets/kenney-graveyard-kit/` — monstres (squelette, fantôme, vampire, gardien), clôture, pierres tombales, lanternes, piliers
-- `assets/kenney-mini-dungeon/` — orc
+`js/config.js` : durée du chrono, points, longueur des manches, touches du buzzer, couleurs et noms par défaut des équipes, nombre de lanternes à allumer.
 
-Tous ces personnages partagent le même jeu d'animations nommées (`idle`, `attack-melee-right`, `die`...), rejouées via `THREE.AnimationMixer`.
+## Crédits
 
-Chaque ennemi a un champ `model` dans `js/data/enemies.js` (`pack`, `file`, `color`, `scaleMul`) qui indique quel modèle utiliser, sa teinte et sa taille relative. Pour changer l'apparence d'un ennemi, ou lui donner un modèle différent, il suffit de modifier ces valeurs — regarde dans les dossiers `assets/kenney-*/` pour voir les `.glb` disponibles.
-
-Three.js, son GLTFLoader et SkeletonUtils sont fournis en local dans `js/vendor/` pour que le jeu reste jouable hors-ligne une fois ces fichiers présents.
+- Sol et colonnes : pack CC0 [Mini Arena de Kenney](https://kenney.nl) (`assets/kenney-mini-arena/`) ; éléments d'interface : Kenney UI RPG (`assets/kenney-ui-rpg/`).
+- Les lanternes sont construites en code dans `js/scene3d.js` (aucun personnage vivant n'est représenté).
+- Police : Press Start 2P, licence SIL OFL (`assets/fonts/`).

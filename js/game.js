@@ -1,171 +1,367 @@
-// Moteur du jeu : machine à états + rendu HTML + logique de combat par quizz.
+// Moteur de Quiz Quest : match équipe contre équipe, animé par la Lanterne du Savoir.
+//
+// Un match enchaîne plusieurs manches (voir ROUNDS). Les équipes répondent à
+// tour de rôle, avec un nouveau joueur à chaque question ; si une équipe se
+// trompe, l'autre peut tenter sa chance. On ne perd jamais de points, et
+// chaque bonne réponse allume une lanterne de la salle (objectif commun).
+//
+// La fenêtre principale (sur le vidéoprojecteur) envoie son état à la vue
+// animateur (presenter.html) via BroadcastChannel, et en reçoit des commandes.
 
-const state = {
-  screen: 'menu',       // 'menu' | 'battle' | 'levelup' | 'gameover' | 'victory'
-  pendingTimeMode: 'normal', // 'none' | 'normal' (calme) | 'fast'
-  pendingMode: 'campaign', // 'campaign' | 'practice'
-  pendingEnemyId: ENEMIES[0].id,
-  practiceMode: false,
-  heroName: '',
-  timeMode: 'normal',
-  hero: null,
-  enemyIndex: 0,
-  enemy: null,
-  usedQuestions: null,
-  currentQuestion: null,
-  locked: false,
-  lastSelected: null,
-  lastAction: null,     // { by: 'hero' | 'enemy', dmg }
-  timeLeft: null,
-  timerHandle: null,
-  stats: { correct: 0, wrong: 0 },
-  paused: false,
-  pauseView: 'main',  // 'main' | 'settings' | 'levels' | 'quit-confirm'
+const SETUP_KEY = 'quizquest_setup_v2';
+const CUSTOM_KEY = 'quizquest_custom_v1';
 
-  // Mode équipe contre équipe
-  pendingTeamNames: [...CONFIG.TEAM_DEFAULT_NAMES],
-  pendingTeamLevel: 'mix',   // 'petits' | 'grands' | 'mix'
-  pendingTeamQuestions: CONFIG.TEAM_QUESTIONS_OPTIONS[1],
-  match: null
+const LEVELS = { petits: 'Petits (7-10 ans)', grands: 'Grands (11-15 ans)', mix: 'Mélange' };
+
+const BANK_INFO = {
+  petits:    { label: 'Petits (7-10 ans)', type: 'choix' },
+  grands:    { label: 'Grands (11-15 ans)', type: 'choix' },
+  vraifaux:  { label: 'Vrai ou Faux', type: 'vf' },
+  quisuisje: { label: 'Qui suis-je ?', type: 'qsj' }
 };
 
-function isPlaying() {
-  return state.screen === 'battle' || state.screen === 'teams';
-}
-
-// ---------- Mode équipe contre équipe ----------
-
-const TEAM_LEVELS = {
-  petits: { label: 'Petits (7-10 ans)', subjects: ['religion_petits'] },
-  grands: { label: 'Grands (11-15 ans)', subjects: ['religion_grands'] },
-  mix:    { label: 'Tout le monde', subjects: ['religion_petits', 'religion_grands'] }
+// bank : 'player' = niveau du joueur qui répond, 'level' = niveau choisi au menu, sinon une banque précise.
+const ROUNDS = {
+  classique: {
+    title: 'Questions', icon: '🏮', kind: 'turns', bank: 'player', color: 0xffd54f,
+    count: (s) => s.perTeam * 2, points: () => CONFIG.TEAM_POINTS_CORRECT, steal: () => CONFIG.TEAM_POINTS_STEAL,
+    rules: () => `Chaque équipe répond à tour de rôle. Bonne réponse : +${CONFIG.TEAM_POINTS_CORRECT}. En cas d'erreur, l'autre équipe peut tenter sa chance : +${CONFIG.TEAM_POINTS_STEAL}.`
+  },
+  vraifaux: {
+    title: 'Vrai ou Faux', icon: '⚖️', kind: 'turns', bank: 'vraifaux', color: 0x81c784, timeFactor: 0.5,
+    count: () => CONFIG.ROUND_VF_PER_TEAM * 2, points: () => 1, steal: () => 0,
+    rules: () => 'La lanterne dit une phrase : vrai ou faux ? Réponds vite ! Bonne réponse : +1.'
+  },
+  quisuisje: {
+    title: 'Qui suis-je ?', icon: '❓', kind: 'turns', bank: 'quisuisje', color: 0xba68c8, timeFactor: 1.5,
+    count: () => CONFIG.ROUND_QSJ_PER_TEAM * 2, points: (m) => Math.max(1, 4 - m.cluesShown), steal: () => 1,
+    rules: () => "Les indices apparaissent un par un (touche I). Trouvé avec 1 indice : +3, avec 2 : +2, avec 3 : +1. Vous pouvez répondre quand vous voulez !"
+  },
+  buzzer: {
+    title: 'Buzzer', icon: '🔔', kind: 'buzzer', bank: 'level', color: 0x4fc3f7,
+    count: () => CONFIG.ROUND_BUZZER_QUESTIONS, points: () => CONFIG.TEAM_POINTS_CORRECT, steal: () => CONFIG.TEAM_POINTS_STEAL,
+    rules: () => `Un joueur de chaque équipe s'avance. La première équipe qui buzze répond ! Touche ${CONFIG.BUZZER_KEYS[0].toUpperCase()} pour l'équipe 1, touche ${CONFIG.BUZZER_KEYS[1].toUpperCase()} pour l'équipe 2 (ou cliquez sur la carte de l'équipe).`
+  },
+  finale: {
+    title: 'Question finale', icon: '⭐', kind: 'turns', bank: 'player', color: 0xffb74d,
+    count: () => 2, points: () => CONFIG.TEAM_POINTS_CORRECT * 2, steal: () => CONFIG.TEAM_POINTS_STEAL * 2,
+    rules: () => `Une dernière question pour chaque équipe, et les points comptent double : +${CONFIG.TEAM_POINTS_CORRECT * 2} !`
+  }
 };
-// Couleur de la lanterne selon le niveau de la question
-const LEVEL_COLORS = { religion_petits: 0xffd54f, religion_grands: 0x4fc3f7 };
+const OPTIONAL_ROUNDS = ['vraifaux', 'quisuisje', 'buzzer', 'finale'];
 
 const CHEERS = ['Bravo', 'MachaAllah', 'Excellent', 'Super', 'Bien joué'];
-//
-// Les équipes jouent à tour de rôle. La lanterne pose une question à l'équipe
-// dont c'est le tour : bonne réponse = TEAM_POINTS_CORRECT points. Si elle se
-// trompe (ou si le temps est écoulé), l'autre équipe peut voler la question
-// pour TEAM_POINTS_STEAL point(s). L'animateur passe à la question suivante
-// avec le bouton (ou Entrée / Espace), le temps d'expliquer la réponse.
 
-function newMatch() {
-  const names = state.pendingTeamNames.map((n, i) => (n || '').trim() || CONFIG.TEAM_DEFAULT_NAMES[i]);
-  state.timeMode = state.pendingTimeMode || 'normal';
-  state.match = {
-    teams: names.map((name, i) => ({ name, score: 0, correct: 0, color: CONFIG.TEAM_COLORS[i] })),
-    level: state.pendingTeamLevel,
-    perTeam: state.pendingTeamQuestions,
-    turn: 0,               // numéro de la question (0 .. perTeam*2 - 1)
-    phase: 'answer',       // 'answer' | 'steal' | 'reveal'
-    answering: 0,          // équipe qui répond en ce moment
-    disabled: [],          // réponses déjà éliminées (mauvaise réponse avant le vol)
-    message: null,         // { type: 'ok' | 'ko' | 'info', text }
-    used: new Set()
+function defaultSetup() {
+  return {
+    teams: CONFIG.TEAM_DEFAULT_NAMES.map((name) => ({ name, players: [] })),
+    level: 'mix',
+    perTeam: CONFIG.TEAM_QUESTIONS_OPTIONS[1],
+    timeMode: 'normal',
+    rounds: { vraifaux: true, quisuisje: true, buzzer: true, finale: true }
   };
-  state.screen = 'teams';
+}
+
+function loadSetup() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(SETUP_KEY));
+    if (saved && saved.teams && saved.teams.length === 2) {
+      const d = defaultSetup();
+      return { ...d, ...saved, rounds: { ...d.rounds, ...saved.rounds } };
+    }
+  } catch (e) { /* réglages illisibles : on repart des valeurs par défaut */ }
+  return defaultSetup();
+}
+
+function saveSetup() {
+  localStorage.setItem(SETUP_KEY, JSON.stringify(state.setup));
+}
+
+function loadCustom() {
+  try { return JSON.parse(localStorage.getItem(CUSTOM_KEY)) || {}; } catch (e) { return {}; }
+}
+
+function saveCustom() {
+  localStorage.setItem(CUSTOM_KEY, JSON.stringify(state.custom));
+}
+
+const state = {
+  screen: 'menu',     // 'menu' | 'editor' | 'roundintro' | 'match' | 'result'
+  setup: loadSetup(),
+  custom: loadCustom(),
+  match: null,
+  timeLeft: null,
+  timerHandle: null,
+  paused: false,
+  editorBank: 'petits',
+  editorMsg: null,
+  focusAfterRender: null
+};
+
+// ---------- Questions ----------
+
+function getBank(key) {
+  return (QUESTION_BANKS[key] || []).concat(state.custom[key] || []);
+}
+
+function normalize(raw, key) {
+  const type = BANK_INFO[key].type;
+  if (type === 'vf') {
+    return { question: raw.question, choices: ['Vrai', 'Faux'], answer: raw.answer ? 0 : 1, explain: raw.explain };
+  }
+  if (type === 'qsj') {
+    return { question: 'Qui suis-je ?', clues: raw.clues, choices: raw.choices, answer: raw.answer, explain: raw.explain };
+  }
+  return { question: raw.question, choices: raw.choices, answer: raw.answer, explain: raw.explain };
+}
+
+function pickQuestion(key) {
+  const m = state.match;
+  const bank = getBank(key);
+  let pool = bank.map((_, i) => i).filter((i) => !m.used.has(key + ':' + i));
+  if (!pool.length) {
+    bank.forEach((_, i) => m.used.delete(key + ':' + i));
+    pool = bank.map((_, i) => i);
+  }
+  const i = pool[Math.floor(Math.random() * pool.length)];
+  m.used.add(key + ':' + i);
+  return normalize(bank[i], key);
+}
+
+function defaultLevel() {
+  const l = state.setup.level;
+  if (l !== 'mix') return l;
+  return Math.random() < 0.5 ? 'petits' : 'grands';
+}
+
+function bankFor(round, players) {
+  if (round.bank === 'player' || round.bank === 'level') {
+    const levels = players.filter(Boolean).map((p) => p.level);
+    if (round.bank === 'player' && levels.length) return levels[0];
+    // Buzzer : si les deux joueurs n'ont pas le même niveau, on prend le plus facile.
+    if (levels.length) return levels.includes('petits') ? 'petits' : 'grands';
+    return defaultLevel();
+  }
+  return round.bank;
+}
+
+// ---------- Déroulement du match ----------
+
+function startMatch() {
+  const s = state.setup;
+  const teams = s.teams.map((t, i) => ({
+    name: (t.name || '').trim() || CONFIG.TEAM_DEFAULT_NAMES[i],
+    color: CONFIG.TEAM_COLORS[i],
+    players: t.players.filter((p) => (p.name || '').trim()).map((p) => ({ name: p.name.trim(), level: p.level })),
+    next: 0, score: 0, correct: 0, joker: true
+  }));
+  const rounds = ['classique', ...OPTIONAL_ROUNDS.filter((k) => s.rounds[k])];
+  const total = rounds.reduce((n, k) => n + ROUNDS[k].count(s), 0);
+
+  state.match = {
+    teams, rounds, total,
+    r: 0, q: 0,
+    phase: 'answer', answering: null, players: [],
+    disabled: [], hidden: [], cluesShown: 1,
+    question: null, message: null, lastSelected: null,
+    used: new Set(),
+    lit: 0,
+    goal: Math.max(6, Math.min(16, Math.round(total * CONFIG.HALL_LANTERNS_RATIO)))
+  };
   state.paused = false;
-  if (Scene3D.isReady()) Scene3D.setTeams(state.match.teams);
-  startTeamTurn();
-}
-
-function pickTeamQuestion() {
-  const m = state.match;
-  const subjects = TEAM_LEVELS[m.level].subjects;
-  let pool = [];
-  subjects.forEach((s) => QUESTION_BANKS[s].forEach((q, i) => pool.push({ s, i, q })));
-  let fresh = pool.filter((p) => !m.used.has(p.s + ':' + p.i));
-  if (!fresh.length) { m.used.clear(); fresh = pool; }
-  const pick = fresh[Math.floor(Math.random() * fresh.length)];
-  m.used.add(pick.s + ':' + pick.i);
-  m.questionSubject = pick.s;
-  return pick.q;
-}
-
-function startTeamTurn() {
-  const m = state.match;
-  m.phase = 'answer';
-  m.answering = m.turn % 2;
-  m.disabled = [];
-  m.message = { type: 'info', text: `Au tour de ${m.teams[m.answering].name} ! Un nouveau joueur s'avance 🙋` };
-  state.currentQuestion = pickTeamQuestion();
-  state.locked = false;
-  state.lastSelected = null;
   if (Scene3D.isReady()) {
-    Scene3D.setColor(LEVEL_COLORS[m.questionSubject] || 0xffd54f);
+    Scene3D.setTeams(teams);
+    Scene3D.setHallLanterns(state.match.goal, 0);
+  }
+  showRoundIntro();
+}
+
+function currentRound() {
+  const m = state.match;
+  return ROUNDS[m.rounds[Math.min(m.r, m.rounds.length - 1)]];
+}
+
+function showRoundIntro() {
+  stopTimer();
+  state.timeLeft = null;
+  state.screen = 'roundintro';
+  if (Scene3D.isReady()) {
+    Scene3D.setColor(currentRound().color);
+    Scene3D.setActiveTeam(null);
+    Scene3D.react('talk');
+  }
+  SoundEngine.levelUp();
+  render();
+}
+
+function takePlayer(team) {
+  if (!team.players.length) return null;
+  const p = team.players[team.next % team.players.length];
+  team.next++;
+  return p;
+}
+
+function startQuestion() {
+  const m = state.match;
+  const round = currentRound();
+  state.screen = 'match';
+  m.disabled = [];
+  m.hidden = [];
+  m.cluesShown = 1;
+  m.lastSelected = null;
+
+  if (round.kind === 'buzzer') {
+    m.players = m.teams.map(takePlayer);
+    m.answering = null;
+    m.phase = 'buzz';
+    const names = m.players.map((p, i) => (p ? p.name : m.teams[i].name));
+    m.message = { type: 'info', text: `${names[0]} 🆚 ${names[1]} : préparez-vous à buzzer !` };
+  } else {
+    m.answering = (m.q + m.r) % 2;
+    const p = takePlayer(m.teams[m.answering]);
+    m.players = [null, null];
+    m.players[m.answering] = p;
+    m.phase = 'answer';
+    m.message = { type: 'info', text: p ? `Au tour de ${p.name} (${m.teams[m.answering].name}) !` : `Au tour de ${m.teams[m.answering].name} !` };
+  }
+
+  m.question = pickQuestion(bankFor(round, m.players));
+
+  if (Scene3D.isReady()) {
+    Scene3D.setColor(round.color);
     Scene3D.setActiveTeam(m.answering);
     Scene3D.react('talk');
   }
+  if (m.phase === 'answer') startTimer();
+  else { stopTimer(); state.timeLeft = null; render(); }
+}
+
+function buzz(teamIndex) {
+  const m = state.match;
+  if (state.screen !== 'match' || state.paused || m.phase !== 'buzz') return;
+  m.answering = teamIndex;
+  m.phase = 'answer';
+  const p = m.players[teamIndex];
+  m.message = { type: 'info', text: `🔔 ${p ? p.name + ' (' + m.teams[teamIndex].name + ')' : m.teams[teamIndex].name} a buzzé !` };
+  SoundEngine.buzz();
+  if (Scene3D.isReady()) Scene3D.setActiveTeam(teamIndex);
   startTimer();
 }
 
-function answerTeam(selectedIndex) {
+function answer(index) {
   const m = state.match;
-  if (state.locked || m.phase === 'reveal') return;
-  if (m.disabled.includes(selectedIndex)) return;
-  clearInterval(state.timerHandle);
+  if (state.screen !== 'match' || state.paused) return;
+  if (m.phase !== 'answer' && m.phase !== 'steal') return;
+  if (m.disabled.includes(index) || m.hidden.includes(index)) return;
+  stopTimer();
 
-  const correct = selectedIndex === state.currentQuestion.answer;
+  const round = currentRound();
   const team = m.teams[m.answering];
-  state.lastSelected = selectedIndex;
+  const q = m.question;
+  m.lastSelected = index;
 
-  if (correct) {
-    const pts = m.phase === 'steal' ? CONFIG.TEAM_POINTS_STEAL : CONFIG.TEAM_POINTS_CORRECT;
+  if (index === q.answer) {
+    const pts = m.phase === 'steal' ? round.steal(m) : round.points(m);
     team.score += pts;
     team.correct++;
     const cheer = CHEERS[Math.floor(Math.random() * CHEERS.length)];
     m.message = { type: 'ok', text: `${cheer} ${team.name} ! +${pts} point${pts > 1 ? 's' : ''}` };
-    endTeamQuestion();
     SoundEngine.correct();
+    if (m.lit < m.goal) {
+      m.lit++;
+      if (Scene3D.isReady()) Scene3D.setHallLanterns(m.goal, m.lit);
+      setTimeout(() => SoundEngine.lantern(), 350);
+    }
     if (Scene3D.isReady()) Scene3D.react('happy');
+    reveal();
     return;
   }
 
   SoundEngine.wrong();
   if (Scene3D.isReady()) Scene3D.react('sad');
-  const timeout = selectedIndex < 0;
+  const timeout = index < 0;
 
-  if (m.phase === 'answer' && CONFIG.TEAM_STEAL) {
-    if (!timeout) m.disabled.push(selectedIndex);
+  if (m.phase === 'answer' && round.steal(m) > 0) {
+    if (!timeout) m.disabled.push(index);
     m.phase = 'steal';
     m.answering = 1 - m.answering;
+    if (q.clues) m.cluesShown = q.clues.length;
+    const other = m.teams[m.answering];
+    const p = m.players[m.answering];
     m.message = {
       type: 'ko',
-      text: `${timeout ? 'Temps écoulé' : 'Presque'} ! ${m.teams[m.answering].name}, à vous d'essayer (+${CONFIG.TEAM_POINTS_STEAL})`
+      text: `${timeout ? 'Temps écoulé' : 'Presque'} ! ${p ? p.name + ' (' + other.name + ')' : other.name}, à vous d'essayer (+${round.steal(m)})`
     };
-    state.lastSelected = null;
+    m.lastSelected = null;
     if (Scene3D.isReady()) Scene3D.setActiveTeam(m.answering);
     startTimer();
     return;
   }
 
-  m.message = { type: 'learn', text: `Pas grave, on apprend ensemble !` };
-  endTeamQuestion();
+  m.message = { type: 'learn', text: 'Pas grave, on apprend ensemble !' };
+  reveal();
 }
 
-function endTeamQuestion() {
+function reveal() {
   const m = state.match;
   m.phase = 'reveal';
-  state.locked = true;
+  stopTimer();
   state.timeLeft = null;
+  if (m.question.clues) m.cluesShown = m.question.clues.length;
   if (Scene3D.isReady()) Scene3D.setActiveTeam(null);
   render();
 }
 
-function nextTeamTurn() {
+function next() {
   const m = state.match;
-  if (m.phase !== 'reveal') return;
-  m.turn++;
-  if (m.turn >= m.perTeam * 2) {
-    state.screen = 'teamresult';
-    SoundEngine.victory();
-    if (Scene3D.isReady()) Scene3D.react('finale');
-    render();
+  if (state.screen === 'roundintro') { startQuestion(); return; }
+  if (state.screen !== 'match' || m.phase !== 'reveal') return;
+  m.q++;
+  if (m.q >= currentRound().count(state.setup)) {
+    m.q = 0;
+    m.r++;
+    if (m.r >= m.rounds.length) { showResult(); return; }
+    showRoundIntro();
     return;
   }
-  startTeamTurn();
+  startQuestion();
+}
+
+function showResult() {
+  state.screen = 'result';
+  SoundEngine.victory();
+  if (Scene3D.isReady()) {
+    Scene3D.setActiveTeam(null);
+    Scene3D.react('finale');
+  }
+  render();
+}
+
+function nextClue() {
+  const m = state.match;
+  if (state.screen !== 'match' || state.paused || !m.question.clues || m.phase !== 'answer') return;
+  if (m.cluesShown >= m.question.clues.length) return;
+  m.cluesShown++;
+  if (Scene3D.isReady()) Scene3D.react('talk');
+  render();
+}
+
+function useJoker(teamIndex) {
+  const m = state.match;
+  if (state.screen !== 'match' || state.paused) return;
+  if (m.phase !== 'answer' && m.phase !== 'steal') return;
+  if (teamIndex == null) teamIndex = m.answering;
+  const team = m.teams[teamIndex];
+  if (teamIndex !== m.answering || !team.joker || m.question.choices.length < 4) return;
+  // Retire deux mauvaises réponses (ou une seule si l'autre équipe en a déjà éliminé une).
+  const wrong = m.question.choices.map((_, i) => i)
+    .filter((i) => i !== m.question.answer && !m.disabled.includes(i))
+    .sort(() => Math.random() - 0.5);
+  m.hidden = wrong.slice(0, Math.min(2, wrong.length - 1));
+  team.joker = false;
+  m.message = { type: 'info', text: `${team.name} utilise son joker 50/50 !` };
+  SoundEngine.lantern();
+  render();
 }
 
 function adjustScore(teamIndex, delta) {
@@ -174,269 +370,117 @@ function adjustScore(teamIndex, delta) {
   render();
 }
 
-// ---------- Cycle de jeu ----------
+// ---------- Chrono ----------
 
-function newGame(heroName, timeMode, mode, enemyId) {
-  state.heroName = (heroName || '').trim() || 'Héros';
-  state.timeMode = timeMode || 'normal';
-  state.hero = {
-    maxHp: CONFIG.BASE_HERO_HP,
-    hp: CONFIG.BASE_HERO_HP,
-    atk: CONFIG.BASE_HERO_ATK,
-    streak: 0
-  };
-  state.stats = { correct: 0, wrong: 0 };
-  state.practiceMode = mode === 'practice';
-  if (state.practiceMode) {
-    const idx = ENEMIES.findIndex((e) => e.id === enemyId);
-    state.enemyIndex = idx >= 0 ? idx : 0;
-  } else {
-    state.enemyIndex = 0;
-  }
-  startBattle();
-}
-
-function startBattle() {
-  const def = ENEMIES[state.enemyIndex];
-  state.enemy = { ...def, hp: def.hp, maxHp: def.hp };
-  state.usedQuestions = new Set();
-  state.screen = 'battle';
-  state.lastAction = null;
-  state.lastSelected = null;
-  if (Scene3D.isReady()) Scene3D.setupBattle(def);
-  nextQuestion();
-}
-
-function nextQuestion() {
-  const bank = QUESTION_BANKS[state.enemy.subject];
-  if (state.usedQuestions.size >= bank.length) state.usedQuestions.clear();
-  let idx;
-  do {
-    idx = Math.floor(Math.random() * bank.length);
-  } while (state.usedQuestions.has(idx));
-  state.usedQuestions.add(idx);
-
-  state.currentQuestion = bank[idx];
-  state.locked = false;
-  state.lastSelected = null;
-  state.lastAction = null;
-  startTimer();
+function questionDuration() {
+  const base = { none: null, normal: CONFIG.QUESTION_TIME, fast: CONFIG.FAST_QUESTION_TIME }[state.setup.timeMode];
+  if (!base) return null;
+  return Math.round(base * (currentRound().timeFactor || 1));
 }
 
 function startTimer() {
-  const durations = { none: null, normal: CONFIG.QUESTION_TIME, fast: CONFIG.FAST_QUESTION_TIME };
-  state.timeLeft = durations[state.timeMode] || null;
+  state.timeLeft = questionDuration();
   render();
-  runTimerInterval();
+  runTimer();
 }
 
-// Reprend le décompte en cours après une pause, sans réinitialiser timeLeft.
-function resumeTimer() {
-  render();
-  runTimerInterval();
-}
-
-function runTimerInterval() {
+function stopTimer() {
   clearInterval(state.timerHandle);
+}
+
+function runTimer() {
+  stopTimer();
   if (state.timeLeft == null || state.paused) return;
   state.timerHandle = setInterval(() => {
     state.timeLeft -= 1;
     if (state.timeLeft <= 0) {
-      clearInterval(state.timerHandle);
-      if (state.screen === 'teams') answerTeam(-1);
-      else answerQuestion(-1); // temps écoulé = mauvaise réponse
+      stopTimer();
+      answer(-1);
     } else {
-      // Ne met à jour que la barre de temps : un render() complet recréerait
-      // la bulle de dialogue à chaque seconde et relancerait son animation
-      // d'apparition (effet de clignotement indésirable).
-      updateTimerBarOnly();
+      // Mise à jour légère : un render() complet relancerait les animations d'apparition.
+      const fill = document.querySelector('.timer-fill');
+      const secs = document.querySelector('.timer-secs');
+      if (fill) fill.style.width = (state.timeLeft / questionDuration()) * 100 + '%';
+      if (secs) secs.textContent = state.timeLeft;
+      if (state.timeLeft <= 5) SoundEngine.tick();
+      publish();
     }
   }, 1000);
 }
 
-function updateTimerBarOnly() {
-  const fill = document.querySelector('.timer-fill');
-  const secs = document.querySelector('.timer-secs');
-  if (secs) secs.textContent = state.timeLeft;
-  if (!fill) return;
-  const maxTime = state.timeMode === 'fast' ? CONFIG.FAST_QUESTION_TIME : CONFIG.QUESTION_TIME;
-  fill.style.width = (state.timeLeft / maxTime) * 100 + '%';
+// ---------- Pause ----------
+
+function isPlaying() {
+  return state.screen === 'match' || state.screen === 'roundintro';
 }
-
-function answerQuestion(selectedIndex) {
-  if (state.locked || state.screen !== 'battle') return;
-  state.locked = true;
-  clearInterval(state.timerHandle);
-
-  const correct = selectedIndex === state.currentQuestion.answer;
-  state.lastSelected = selectedIndex;
-
-  if (correct) {
-    state.stats.correct++;
-    state.hero.streak++;
-    const multiplier = 1 + Math.min(state.hero.streak * CONFIG.STREAK_BONUS_PER_HIT, CONFIG.STREAK_BONUS_MAX);
-    const dmg = Math.round(state.hero.atk * multiplier);
-    state.enemy.hp = Math.max(0, state.enemy.hp - dmg);
-    state.lastAction = { by: 'hero', dmg };
-    SoundEngine.correct();
-    Scene3D.attack('hero');
-  } else {
-    state.stats.wrong++;
-    state.hero.streak = 0;
-    const dmg = state.enemy.atk;
-    state.hero.hp = Math.max(0, state.hero.hp - dmg);
-    state.lastAction = { by: 'enemy', dmg };
-    SoundEngine.wrong();
-    Scene3D.attack('enemy');
-  }
-
-  if (state.enemy.hp <= 0) {
-    setTimeout(() => Scene3D.defeat('enemy'), 250);
-  } else if (state.hero.hp <= 0) {
-    setTimeout(() => Scene3D.defeat('hero'), 250);
-  }
-
-  render();
-
-  setTimeout(() => {
-    if (state.enemy.hp <= 0) {
-      onEnemyDefeated();
-    } else if (state.hero.hp <= 0) {
-      onHeroDefeated();
-    } else {
-      nextQuestion();
-    }
-  }, 1400);
-}
-
-function onEnemyDefeated() {
-  if (!state.practiceMode) saveBestProgress(state.enemyIndex + 1);
-  if (state.practiceMode || state.enemyIndex + 1 >= ENEMIES.length) {
-    state.screen = 'victory';
-    SoundEngine.victory();
-    render();
-  } else {
-    state.screen = 'levelup';
-    SoundEngine.levelUp();
-    render();
-  }
-}
-
-function applyLevelUp() {
-  state.hero.maxHp += CONFIG.LEVEL_UP_HP_BONUS;
-  state.hero.atk += CONFIG.LEVEL_UP_ATK_BONUS;
-  state.hero.hp = state.hero.maxHp;
-  state.enemyIndex++;
-  startBattle();
-}
-
-function onHeroDefeated() {
-  if (!state.practiceMode) saveBestProgress(state.enemyIndex);
-  state.screen = 'gameover';
-  SoundEngine.defeat();
-  render();
-}
-
-function saveBestProgress(n) {
-  const best = Number(localStorage.getItem('quizquest_best') || 0);
-  if (n > best) localStorage.setItem('quizquest_best', String(n));
-}
-
-function retryRun() {
-  if (!state.practiceMode) state.enemyIndex = 0;
-  state.hero = {
-    maxHp: CONFIG.BASE_HERO_HP,
-    hp: CONFIG.BASE_HERO_HP,
-    atk: CONFIG.BASE_HERO_ATK,
-    streak: 0
-  };
-  state.stats = { correct: 0, wrong: 0 };
-  startBattle();
-}
-
-function resumeRun() {
-  const best = Number(localStorage.getItem('quizquest_best') || 0);
-  const idx = Math.min(best, ENEMIES.length - 1);
-  const nameInput = document.getElementById('hero-name-input');
-  state.heroName = ((nameInput && nameInput.value) || '').trim() || 'Héros';
-  state.timeMode = state.pendingTimeMode || 'normal';
-  state.practiceMode = false;
-  const maxHp = CONFIG.BASE_HERO_HP + idx * CONFIG.LEVEL_UP_HP_BONUS;
-  state.hero = {
-    maxHp,
-    hp: maxHp,
-    atk: CONFIG.BASE_HERO_ATK + idx * CONFIG.LEVEL_UP_ATK_BONUS,
-    streak: 0
-  };
-  state.stats = { correct: 0, wrong: 0 };
-  state.enemyIndex = idx;
-  startBattle();
-}
-
-function backToMenu() {
-  clearInterval(state.timerHandle);
-  state.paused = false;
-  state.screen = 'menu';
-  render();
-}
-
-// ---------- Menu pause (en combat) ----------
 
 function togglePause() {
   if (!isPlaying()) return;
   state.paused = !state.paused;
-  if (state.paused) {
-    state.pauseView = 'main';
-    clearInterval(state.timerHandle);
-    render();
-  } else {
-    resumeTimer();
-  }
-}
-
-function selectLevel(idx) {
-  if (idx === state.enemyIndex) {
-    state.paused = false;
-    resumeTimer();
-    return;
-  }
-  state.enemyIndex = idx;
-  state.paused = false;
-  startBattle();
+  if (state.paused) stopTimer();
+  render();
+  if (!state.paused) runTimer();
 }
 
 function quitToMenu() {
+  stopTimer();
   state.paused = false;
-  backToMenu();
+  state.screen = 'menu';
+  if (Scene3D.isReady()) Scene3D.setTeams(null);
+  render();
 }
 
 // ---------- Rendu ----------
 
-function render() {
-  if (Scene3D.isAvailable() && Scene3D.isReady()) {
-    if (isPlaying() || state.screen === 'teamresult') Scene3D.show();
-    else Scene3D.hide();
-  }
-
-  const app = document.getElementById('app');
-  switch (state.screen) {
-    case 'menu': app.innerHTML = renderMenu(); break;
-    case 'battle': app.innerHTML = renderBattle() + renderPauseOverlay(); break;
-    case 'levelup': app.innerHTML = renderLevelUp(); break;
-    case 'gameover': app.innerHTML = renderGameOver(); break;
-    case 'victory': app.innerHTML = renderVictory(); break;
-    case 'teams': app.innerHTML = renderTeams() + renderPauseOverlay(); break;
-    case 'teamresult': app.innerHTML = renderTeamResult(); break;
-  }
+function escapeHtml(str) {
+  const div = document.createElement('div');
+  div.textContent = str == null ? '' : String(str);
+  return div.innerHTML;
 }
 
-function renderMenu() {
-  const timeMode = state.pendingTimeMode || 'normal';
-  const level = state.pendingTeamLevel;
-  const perTeam = state.pendingTeamQuestions;
+function render() {
+  if (Scene3D.isAvailable() && Scene3D.isReady()) {
+    if (state.screen === 'menu' || state.screen === 'editor') Scene3D.hide();
+    else Scene3D.show();
+  }
+  const app = document.getElementById('app');
+  const views = {
+    menu: renderMenu, editor: renderEditor, roundintro: renderRoundIntro,
+    match: renderMatch, result: renderResult
+  };
+  app.innerHTML = views[state.screen]() + (isPlaying() ? renderPause() : '');
+  if (state.focusAfterRender) {
+    const el = document.querySelector(state.focusAfterRender);
+    if (el) el.focus();
+    state.focusAfterRender = null;
+  }
+  publish();
+}
 
-  const toggle = (action, attr, value, current, label) =>
-    `<button data-action="${action}" data-${attr}="${value}" class="menu-toggle-btn ${String(current) === String(value) ? 'active' : ''}">${label}</button>`;
+const toggleBtn = (action, attrs, active, label) =>
+  `<button data-action="${action}" ${attrs} class="menu-toggle-btn ${active ? 'active' : ''}">${label}</button>`;
+
+function renderMenu() {
+  const s = state.setup;
+  const total = ['classique', ...OPTIONAL_ROUNDS.filter((k) => s.rounds[k])]
+    .reduce((n, k) => n + ROUNDS[k].count(s), 0);
+
+  const teamsHtml = s.teams.map((t, ti) => `
+    <div class="team-setup" style="--team-color:${CONFIG.TEAM_COLORS[ti]}">
+      <input class="menu-input team-setup-name" data-bind="team-name" data-team="${ti}" type="text" maxlength="18"
+        value="${escapeHtml(t.name)}" aria-label="Nom de l'équipe ${ti + 1}">
+      <div class="player-list">
+        ${t.players.map((p, pi) => `
+          <div class="player-row">
+            <input class="menu-input" data-bind="player-name" data-team="${ti}" data-player="${pi}" type="text" maxlength="16"
+              value="${escapeHtml(p.name)}" placeholder="Prénom" aria-label="Prénom du joueur">
+            <button class="player-level ${p.level}" data-action="toggle-player-level" data-team="${ti}" data-player="${pi}"
+              title="Niveau des questions pour ce joueur">${p.level === 'petits' ? '7-10 ans' : '11-15 ans'}</button>
+            <button class="player-remove" data-action="remove-player" data-team="${ti}" data-player="${pi}" aria-label="Retirer">✕</button>
+          </div>`).join('')}
+      </div>
+      <button class="player-add" data-action="add-player" data-team="${ti}">+ Ajouter un joueur</button>
+    </div>`).join('');
 
   return `
   <div class="screen menu-screen">
@@ -446,121 +490,180 @@ function renderMenu() {
     </div>
 
     <div class="menu-panel">
-      <div class="team-name-row">
-        ${state.pendingTeamNames.map((n, i) => `
-          <label class="field team-name-field" style="--team-color:${CONFIG.TEAM_COLORS[i]}">
-            Équipe ${i + 1}
-            <input data-bind="team-name" data-team="${i}" type="text" maxlength="18" value="${escapeHtml(n)}">
-          </label>`).join('')}
-      </div>
+      <p class="field-label">Les équipes <span class="hint">(les prénoms sont facultatifs)</span></p>
+      <div class="team-setup-row">${teamsHtml}</div>
 
       <div class="time-mode-select">
-        <p class="field-label">Niveau des questions</p>
+        <p class="field-label">Niveau des questions <span class="hint">(quand aucun prénom n'est indiqué)</span></p>
         <div class="menu-toggle-row">
-          ${Object.entries(TEAM_LEVELS).map(([k, l]) => toggle('select-level', 'level', k, level, l.label)).join('')}
+          ${Object.entries(LEVELS).map(([k, l]) => toggleBtn('set-level', `data-level="${k}"`, s.level === k, l)).join('')}
         </div>
       </div>
 
       <div class="time-mode-select">
-        <p class="field-label">Questions par équipe</p>
+        <p class="field-label">Manches</p>
         <div class="menu-toggle-row">
-          ${CONFIG.TEAM_QUESTIONS_OPTIONS.map((n) => toggle('select-team-questions', 'count', n, perTeam, n)).join('')}
+          ${toggleBtn('noop', '', true, `🏮 Questions ×${s.perTeam * 2}`)}
+          ${OPTIONAL_ROUNDS.map((k) => toggleBtn('toggle-round', `data-round="${k}"`, s.rounds[k], `${ROUNDS[k].icon} ${ROUNDS[k].title}`)).join('')}
         </div>
       </div>
 
-      <div class="time-mode-select">
-        <p class="field-label">Temps pour répondre</p>
-        <div class="menu-toggle-row">
-          ${toggle('select-time-mode', 'mode', 'none', timeMode, 'Sans chrono')}
-          ${toggle('select-time-mode', 'mode', 'normal', timeMode, `Calme (${CONFIG.QUESTION_TIME}s)`)}
-          ${toggle('select-time-mode', 'mode', 'fast', timeMode, `Rapide (${CONFIG.FAST_QUESTION_TIME}s)`)}
+      <div class="menu-two-cols">
+        <div class="time-mode-select">
+          <p class="field-label">Questions par équipe</p>
+          <div class="menu-toggle-row">
+            ${CONFIG.TEAM_QUESTIONS_OPTIONS.map((n) => toggleBtn('set-per-team', `data-count="${n}"`, s.perTeam === n, n)).join('')}
+          </div>
+        </div>
+        <div class="time-mode-select">
+          <p class="field-label">Temps pour répondre</p>
+          <div class="menu-toggle-row">
+            ${toggleBtn('set-time', 'data-mode="none"', s.timeMode === 'none', 'Libre')}
+            ${toggleBtn('set-time', 'data-mode="normal"', s.timeMode === 'normal', `${CONFIG.QUESTION_TIME}s`)}
+            ${toggleBtn('set-time', 'data-mode="fast"', s.timeMode === 'fast', `${CONFIG.FAST_QUESTION_TIME}s`)}
+          </div>
         </div>
       </div>
 
-      <button class="menu-primary-btn" data-action="start-match">Lancer le match</button>
+      <button class="menu-primary-btn" data-action="start-match">Lancer le match (${total} questions)</button>
+
+      <div class="menu-tools">
+        <button class="menu-tool-btn" data-action="open-editor">✏️ Mes questions</button>
+        <button class="menu-tool-btn" data-action="open-presenter">📺 Vue animateur</button>
+      </div>
 
       <p class="menu-rules">
-        Chaque équipe répond à tour de rôle, avec un nouveau joueur à chaque question.
-        Bonne réponse : +${CONFIG.TEAM_POINTS_CORRECT}. En cas d'erreur, l'autre équipe peut tenter sa chance (+${CONFIG.TEAM_POINTS_STEAL}).
-        On ne perd jamais de points. Touches 1 à 4 pour répondre, Entrée pour continuer.
+        On ne perd jamais de points. Chaque bonne réponse allume une lanterne de la salle :
+        si toute la salle est illuminée à la fin, tout le monde a gagné !<br>
+        Clavier : 1-4 répondre · Entrée suivant · I indice · J joker 50/50 · ${CONFIG.BUZZER_KEYS.map((k) => k.toUpperCase()).join('/')} buzzer · F plein écran · Échap pause
       </p>
     </div>
   </div>`;
 }
 
-function renderTeams() {
+function renderLanternHud() {
   const m = state.match;
-  const q = state.currentQuestion;
-  const total = m.perTeam * 2;
-  const maxTime = state.timeMode === 'fast' ? CONFIG.FAST_QUESTION_TIME : CONFIG.QUESTION_TIME;
-  const revealed = m.phase === 'reveal';
+  return `<span class="lantern-hud" title="Lanternes allumées par tout le monde">🏮 ${m.lit} / ${m.goal}</span>`;
+}
 
-  const teamCard = (t, i) => {
-    const active = !revealed && m.answering === i;
-    return `
-    <div class="team-card ${active ? 'active' : ''}" style="--team-color:${t.color}">
-      <div class="team-card-name">${escapeHtml(t.name)}</div>
-      <div class="team-card-score">${t.score}</div>
-      <div class="team-card-adjust">
+function renderRoundIntro() {
+  const m = state.match;
+  const round = currentRound();
+  return `
+  <div class="screen round-intro">
+    <div class="round-intro-tag">Manche ${m.r + 1} / ${m.rounds.length}</div>
+    <h2>${round.icon} ${round.title}</h2>
+    <p>${escapeHtml(round.rules())}</p>
+    <div class="round-intro-scores">
+      ${m.teams.map((t) => `<span style="--team-color:${t.color}"><b>${escapeHtml(t.name)}</b> ${t.score}</span>`).join('')}
+      ${renderLanternHud()}
+    </div>
+    <button class="btn-primary" data-action="next">C'est parti ! ▶</button>
+  </div>`;
+}
+
+function renderTeamCard(t, i) {
+  const m = state.match;
+  const revealed = m.phase === 'reveal';
+  const active = !revealed && m.answering === i;
+  const buzzing = m.phase === 'buzz';
+  const player = m.players[i];
+  const canJoker = active && t.joker && m.question.choices.length === 4 && (m.phase === 'answer' || m.phase === 'steal');
+  return `
+  <div class="team-card ${active ? 'active' : ''} ${buzzing ? 'buzzable' : ''}" style="--team-color:${t.color}"
+    ${buzzing ? `data-action="buzz" data-team="${i}"` : ''}>
+    <div class="team-card-name">${escapeHtml(t.name)}</div>
+    <div class="team-card-score">${t.score}</div>
+    ${player ? `<div class="team-card-player">🙋 ${escapeHtml(player.name)}</div>` : ''}
+    ${buzzing ? `<div class="team-card-turn">🔔 Touche ${CONFIG.BUZZER_KEYS[i].toUpperCase()}</div>` : ''}
+    ${active ? `<div class="team-card-turn">${m.phase === 'steal' ? "À vous d'essayer !" : 'À vous !'}</div>` : ''}
+    <div class="team-card-tools">
+      ${canJoker ? `<button class="joker-btn" data-action="joker" data-team="${i}">🃏 50/50</button>` : `<span class="joker-state">${t.joker ? '🃏 joker' : ''}</span>`}
+      <span class="team-card-adjust">
         <button data-action="adjust-score" data-team="${i}" data-delta="-1" aria-label="Retirer un point">−</button>
         <button data-action="adjust-score" data-team="${i}" data-delta="1" aria-label="Ajouter un point">+</button>
-      </div>
-      ${active ? `<div class="team-card-turn">${m.phase === 'steal' ? 'À vous d\'essayer !' : 'À vous !'}</div>` : ''}
+      </span>
+    </div>
+  </div>`;
+}
+
+function renderMatch() {
+  const m = state.match;
+  const round = currentRound();
+  const q = m.question;
+  const revealed = m.phase === 'reveal';
+  const roundCount = round.count(state.setup);
+
+  let bubble = `<div class="speech-bubble team-question">${escapeHtml(q.question)}</div>`;
+  if (q.clues) {
+    const pts = m.phase === 'steal' ? round.steal(m) : round.points(m);
+    bubble = `
+    <div class="speech-bubble team-question qsj">
+      <div class="qsj-title">Qui suis-je ? ${revealed ? '' : `<span class="qsj-points">vaut ${pts} pt${pts > 1 ? 's' : ''}</span>`}</div>
+      <ol class="qsj-clues">${q.clues.slice(0, m.cluesShown).map((c) => `<li>${escapeHtml(c)}</li>`).join('')}</ol>
+      ${m.phase === 'answer' && m.cluesShown < q.clues.length ? `<button class="btn-secondary qsj-next" data-action="clue">Indice suivant (I)</button>` : ''}
     </div>`;
-  };
+  }
 
   const choicesHtml = q.choices.map((c, i) => {
     let cls = 'choice-btn';
     const off = m.disabled.includes(i);
+    const hidden = m.hidden.includes(i);
     if (off) cls += ' wrong';
+    if (hidden) cls += ' hidden-choice';
     if (revealed) {
       if (i === q.answer) cls += ' correct';
-      else if (i === state.lastSelected) cls += ' wrong';
+      else if (i === m.lastSelected) cls += ' wrong';
       else cls += ' faded';
     }
-    return `<button class="${cls}" data-action="team-answer" data-index="${i}" ${revealed || off ? 'disabled' : ''}>
+    const disabled = revealed || off || hidden || m.phase === 'buzz';
+    return `<button class="${cls}" data-action="answer" data-index="${i}" ${disabled ? 'disabled' : ''}>
       <span class="choice-key">${i + 1}</span>${escapeHtml(c)}
     </button>`;
   }).join('');
 
   const timerHtml = state.timeLeft != null && !revealed
-    ? `<div class="team-timer"><div class="timer-bar"><div class="timer-fill" style="width:${(state.timeLeft / maxTime) * 100}%"></div></div><span class="timer-secs">${state.timeLeft}</span></div>`
+    ? `<div class="team-timer"><div class="timer-bar"><div class="timer-fill" style="width:${(state.timeLeft / questionDuration()) * 100}%"></div></div><span class="timer-secs">${state.timeLeft}</span></div>`
     : '';
 
   const explain = revealed
     ? `<div class="team-explain">✅ Réponse : <strong>${escapeHtml(q.choices[q.answer])}</strong>${q.explain ? `<br><span>${escapeHtml(q.explain)}</span>` : ''}</div>`
     : '';
 
+  const last = m.q + 1 >= roundCount && m.r + 1 >= m.rounds.length;
+
   return `
   <div class="screen team-screen">
     <button class="pause-btn" data-action="toggle-pause" aria-label="Menu pause">☰</button>
     <div class="team-top">
-      ${teamCard(m.teams[0], 0)}
+      ${renderTeamCard(m.teams[0], 0)}
       <div class="team-center">
-        <div class="progress-tag">Question ${m.turn + 1} / ${total}</div>
-        <div class="speech-bubble team-question">${escapeHtml(q.question)}</div>
+        <div class="progress-tag">${round.icon} ${round.title} · ${m.q + 1} / ${roundCount} ${renderLanternHud()}</div>
+        ${bubble}
       </div>
-      ${teamCard(m.teams[1], 1)}
+      ${renderTeamCard(m.teams[1], 1)}
     </div>
 
     <div class="team-bottom">
       <div class="team-message team-message-${m.message.type}">${escapeHtml(m.message.text)}</div>
+      ${m.phase === 'buzz' ? `<div class="buzz-prompt">🔔 Buzzez !</div>` : ''}
       ${explain}
       ${timerHtml}
-      <div class="choices-grid">${choicesHtml}</div>
-      ${revealed ? `<button class="btn-primary team-next" data-action="next-turn">${m.turn + 1 >= total ? 'Voir les résultats 🏆' : 'Question suivante ▶'}</button>` : ''}
+      <div class="choices-grid ${q.choices.length === 2 ? 'two-choices' : ''}">${choicesHtml}</div>
+      ${revealed ? `<button class="btn-primary team-next" data-action="next">${last ? 'Voir les résultats 🏆' : 'Suivant ▶'}</button>` : ''}
     </div>
   </div>`;
 }
 
-function renderTeamResult() {
-  const [a, b] = state.match.teams;
+function renderResult() {
+  const m = state.match;
+  const [a, b] = m.teams;
   const tie = a.score === b.score;
   const winner = a.score > b.score ? a : b;
-  const title = tie ? '🤝 Égalité parfaite !' : `🏆 ${escapeHtml(winner.name)} gagne !`;
+  const allLit = m.lit >= m.goal;
   return `
   <div class="screen end-screen victory-screen team-result">
-    <h2>${title}</h2>
+    <h2>${tie ? '🤝 Égalité parfaite !' : `🏆 ${escapeHtml(winner.name)} gagne !`}</h2>
     <div class="team-result-scores">
       ${[a, b].map((t) => `
         <div class="team-card" style="--team-color:${t.color}">
@@ -568,6 +671,11 @@ function renderTeamResult() {
           <div class="team-card-score">${t.score}</div>
           <div class="team-card-sub">${t.correct} bonne${t.correct > 1 ? 's' : ''} réponse${t.correct > 1 ? 's' : ''}</div>
         </div>`).join('')}
+    </div>
+    <div class="collective ${allLit ? 'win' : ''}">
+      ${allLit
+        ? `🏮 Toute la salle est illuminée (${m.lit}/${m.goal}) : tout le monde a gagné, ensemble !`
+        : `🏮 ${m.lit} lanternes allumées sur ${m.goal}. Encore un petit effort la prochaine fois pour illuminer toute la salle !`}
     </div>
     <p class="team-result-msg">MachaAllah, bravo à tous les participants ! Chacun a appris quelque chose aujourd'hui 🌙</p>
     <div class="btn-row">
@@ -577,297 +685,307 @@ function renderTeamResult() {
   </div>`;
 }
 
-function renderBattle() {
-  const { hero, enemy, currentQuestion } = state;
-  const use3D = Scene3D.isAvailable() && Scene3D.isReady();
-  const heroPct = Math.max(0, (hero.hp / hero.maxHp) * 100);
-  const enemyPct = Math.max(0, (enemy.hp / enemy.maxHp) * 100);
-
-  const maxTime = state.timeMode === 'fast' ? CONFIG.FAST_QUESTION_TIME : CONFIG.QUESTION_TIME;
-  const timerHtml = state.timeLeft != null
-    ? `<div class="timer-bar"><div class="timer-fill" style="width:${(state.timeLeft / maxTime) * 100}%"></div></div>`
-    : '';
-
-  const choicesHtml = currentQuestion.choices.map((c, i) => {
-    let cls = 'choice-btn';
-    if (state.locked) {
-      if (i === currentQuestion.answer) cls += ' correct';
-      else if (i === state.lastSelected) cls += ' wrong';
-    }
-    return `<button class="${cls}" data-action="answer" data-index="${i}" ${state.locked ? 'disabled' : ''}>
-      <span class="choice-key">${i + 1}</span>${escapeHtml(c)}
-    </button>`;
-  }).join('');
-
-  const dmgFloatHero = state.lastAction && state.lastAction.by === 'enemy'
-    ? `<div class="dmg-float">-${state.lastAction.dmg}</div>` : '';
-  const dmgFloatEnemy = state.lastAction && state.lastAction.by === 'hero'
-    ? `<div class="dmg-float">-${state.lastAction.dmg}</div>` : '';
-
-  return `
-  <div class="screen battle-screen ${use3D ? 'battle-screen-3d' : ''}">
-    <button class="pause-btn" data-action="toggle-pause" aria-label="Menu pause">☰</button>
-    <div class="hud-top">
-      <div class="progress-tag">Lanterne ${state.enemyIndex + 1} / ${ENEMIES.length} · Matière : ${SUBJECT_LABELS[enemy.subject]}</div>
-
-      <div class="combatant enemy-combatant enemy-hud
-        ${state.lastAction && state.lastAction.by === 'hero' ? 'shake' : ''}
-        ${state.lastAction && state.lastAction.by === 'enemy' ? 'attack-lunge-down' : ''}">
-        <div class="speech-bubble">${escapeHtml(currentQuestion.question)}</div>
-        <div class="sprite-wrap">
-          <div class="sprite enemy-sprite ${enemy.hp <= 0 ? 'defeated' : ''}">🏮</div>
-          ${dmgFloatEnemy}
-        </div>
-        <div class="enemy-bar-wrap">
-          <div class="name-tag">${escapeHtml(enemy.name)} <span class="difficulty-tag">${enemy.difficulty}</span></div>
-          <div class="hp-bar"><div class="hp-fill enemy-hp" style="width:${enemyPct}%"></div></div>
-          <div class="hp-text">${enemy.hp} / ${enemy.maxHp} PV</div>
-        </div>
-      </div>
-    </div>
-
-    <div class="hud-bottom">
-      <div class="combatant hero-combatant hero-hud
-        ${state.lastAction && state.lastAction.by === 'enemy' ? 'shake' : ''}
-        ${state.lastAction && state.lastAction.by === 'hero' ? 'attack-lunge-up' : ''}">
-        <div class="sprite-wrap">
-          <div class="sprite hero-sprite ${hero.hp <= 0 ? 'defeated' : ''}">📚</div>
-          ${dmgFloatHero}
-        </div>
-        <div class="hero-bar-wrap">
-          <div class="name-tag">${escapeHtml(state.heroName)} ${hero.streak > 1 ? `<span class="streak-tag">🔥 x${hero.streak}</span>` : ''}</div>
-          <div class="hp-bar"><div class="hp-fill hero-hp" style="width:${heroPct}%"></div></div>
-          <div class="hp-text">${hero.hp} / ${hero.maxHp} PV</div>
-        </div>
-      </div>
-
-      ${timerHtml}
-
-      <div class="choices-grid">${choicesHtml}</div>
-    </div>
-  </div>`;
-}
-
-function renderPauseOverlay() {
+function renderPause() {
   if (!state.paused) return '';
-  let panel;
-  if (state.pauseView === 'settings') panel = renderPauseSettings();
-  else if (state.pauseView === 'levels') panel = renderPauseLevels();
-  else if (state.pauseView === 'quit-confirm') panel = renderPauseQuitConfirm();
-  else panel = renderPauseMain();
-  return `<div class="pause-overlay">${panel}</div>`;
-}
-
-function renderPauseMain() {
+  const s = state.setup;
   return `
-  <div class="pause-panel">
-    <h2>⏸ Pause</h2>
-    <div class="pause-menu-list">
-      <button class="btn-primary" data-action="toggle-pause">▶️ Reprendre</button>
-      <button class="btn-secondary" data-action="pause-nav" data-view="settings">⚙️ Paramètres</button>
-      ${state.screen === 'battle' ? `<button class="btn-secondary" data-action="pause-nav" data-view="levels">🗺️ Changer de niveau</button>` : ''}
-      <button class="btn-secondary pause-lang-btn" data-action="noop">🌐 Langue <span class="soon-badge">Bientôt</span></button>
-      <button class="btn-secondary" data-action="pause-nav" data-view="quit-confirm">🚪 Quitter la partie</button>
-    </div>
-  </div>`;
-}
-
-function renderPauseSettings() {
-  const timeMode = state.timeMode || 'normal';
-  return `
-  <div class="pause-panel">
-    <h2>⚙️ Paramètres</h2>
-    <div class="time-mode-select">
-      <p class="field-label">Mode de temps</p>
-      <div class="btn-row">
-        <button data-action="pause-select-time-mode" data-mode="none" class="mode-btn ${timeMode === 'none' ? 'active' : ''}">Sans chrono</button>
-        <button data-action="pause-select-time-mode" data-mode="normal" class="mode-btn ${timeMode === 'normal' ? 'active' : ''}">Normal (${CONFIG.QUESTION_TIME}s)</button>
-        <button data-action="pause-select-time-mode" data-mode="fast" class="mode-btn ${timeMode === 'fast' ? 'active' : ''}">Rapide (${CONFIG.FAST_QUESTION_TIME}s)</button>
+  <div class="pause-overlay">
+    <div class="pause-panel">
+      <h2>⏸ Pause</h2>
+      <div class="pause-menu-list">
+        <button class="btn-primary" data-action="toggle-pause">▶️ Reprendre</button>
+        <div class="btn-row">
+          <button data-action="set-time" data-mode="none" class="mode-btn ${s.timeMode === 'none' ? 'active' : ''}">Temps libre</button>
+          <button data-action="set-time" data-mode="normal" class="mode-btn ${s.timeMode === 'normal' ? 'active' : ''}">${CONFIG.QUESTION_TIME}s</button>
+          <button data-action="set-time" data-mode="fast" class="mode-btn ${s.timeMode === 'fast' ? 'active' : ''}">${CONFIG.FAST_QUESTION_TIME}s</button>
+        </div>
+        <button class="btn-secondary" data-action="toggle-sound">${SoundEngine.isMuted() ? '🔇 Son coupé' : '🔊 Son activé'}</button>
+        <button class="btn-secondary" data-action="open-presenter">📺 Vue animateur</button>
+        <button class="btn-secondary" data-action="quit">🚪 Quitter le match</button>
       </div>
     </div>
-    <div class="time-mode-select">
-      <p class="field-label">Son</p>
-      <button class="btn-secondary" data-action="pause-toggle-sound">${SoundEngine.isMuted() ? '🔇 Son coupé' : '🔊 Son activé'}</button>
-    </div>
-    <button class="btn-secondary" data-action="pause-nav" data-view="main">← Retour</button>
   </div>`;
 }
 
-function renderPauseLevels() {
+// ---------- Éditeur de questions ----------
+
+function renderEditor() {
+  const key = state.editorBank;
+  const info = BANK_INFO[key];
+  const custom = state.custom[key] || [];
+  const builtIn = (QUESTION_BANKS[key] || []).length;
+
+  const choiceInputs = (n) => Array.from({ length: n }, (_, i) => `
+    <label class="editor-choice">
+      <input type="radio" name="ed-answer" value="${i}" ${i === 0 ? 'checked' : ''}>
+      <input type="text" class="menu-input" id="ed-choice-${i}" placeholder="Réponse ${i + 1}">
+    </label>`).join('');
+
+  let form;
+  if (info.type === 'vf') {
+    form = `
+      <input type="text" class="menu-input" id="ed-question" placeholder="Affirmation (ex. : Le Coran contient 114 sourates.)">
+      <div class="editor-vf">
+        <label><input type="radio" name="ed-answer" value="1" checked> Vrai</label>
+        <label><input type="radio" name="ed-answer" value="0"> Faux</label>
+      </div>`;
+  } else if (info.type === 'qsj') {
+    form = `
+      ${[1, 2, 3].map((n) => `<input type="text" class="menu-input" id="ed-clue-${n}" placeholder="Indice ${n}${n === 1 ? ' (le plus difficile)' : n === 3 ? ' (le plus facile)' : ''}">`).join('')}
+      <p class="hint">Coche la bonne réponse :</p>
+      ${choiceInputs(4)}`;
+  } else {
+    form = `
+      <input type="text" class="menu-input" id="ed-question" placeholder="Question">
+      <p class="hint">Coche la bonne réponse :</p>
+      ${choiceInputs(4)}`;
+  }
+
+  const describe = (q) => (info.type === 'qsj' ? q.clues.join(' / ') : q.question);
+  const answerText = (q) => (info.type === 'vf' ? (q.answer ? 'Vrai' : 'Faux') : q.choices[q.answer]);
+
   return `
-  <div class="pause-panel">
-    <h2>🗺️ Changer de niveau</h2>
-    <div class="pause-level-list">
-      ${ENEMIES.map((e, i) => `
-        <button class="level-btn ${i === state.enemyIndex ? 'active' : ''}" data-action="pause-select-level" data-enemy-index="${i}">
-          <span class="subject-emoji">${e.emoji}</span>
-          <span class="subject-name">${escapeHtml(e.name)} — ${SUBJECT_LABELS[e.subject]}</span>
-          <span class="difficulty-tag">${e.difficulty}</span>
-        </button>
-      `).join('')}
+  <div class="screen menu-screen editor-screen">
+    <div class="menu-header">
+      <h1 class="title">✏️ Mes questions</h1>
+      <p class="subtitle">Elles s'ajoutent aux questions du jeu et restent dans ce navigateur.</p>
     </div>
-    <button class="btn-secondary" data-action="pause-nav" data-view="main">← Retour</button>
-  </div>`;
-}
+    <div class="menu-panel">
+      <div class="menu-toggle-row">
+        ${Object.entries(BANK_INFO).map(([k, b]) => toggleBtn('editor-bank', `data-bank="${k}"`, k === key, b.label)).join('')}
+      </div>
+      <p class="hint editor-count">${builtIn} questions intégrées · ${custom.length} ajoutée${custom.length > 1 ? 's' : ''} par toi</p>
 
-function renderPauseQuitConfirm() {
-  return `
-  <div class="pause-panel">
-    <h2>🚪 Quitter la partie ?</h2>
-    <p class="pause-warning">${state.screen === 'teams' ? 'Les scores du match en cours seront perdus.' : 'Ta progression dans ce combat en cours sera perdue.'}</p>
-    <div class="btn-row">
-      <button class="btn-primary" data-action="pause-quit">Oui, quitter</button>
-      <button class="btn-secondary" data-action="pause-nav" data-view="main">Annuler</button>
-    </div>
-  </div>`;
-}
+      <div class="editor-list">
+        ${custom.length ? custom.map((q, i) => `
+          <div class="editor-item">
+            <span>${escapeHtml(describe(q))} <b>→ ${escapeHtml(answerText(q))}</b></span>
+            <button class="player-remove" data-action="editor-delete" data-index="${i}" aria-label="Supprimer">✕</button>
+          </div>`).join('') : "<p class=\"hint\">Aucune question ajoutée pour l'instant.</p>"}
+      </div>
 
-function renderLevelUp() {
-  const defeated = ENEMIES[state.enemyIndex];
-  return `
-  <div class="screen levelup-screen">
-    <h2>🏮 ${escapeHtml(defeated.name)} : défi réussi !</h2>
-    <p>Ton savoir a illuminé la lanterne. Tu progresses !</p>
-    <ul class="levelup-list">
-      <li>+${CONFIG.LEVEL_UP_HP_BONUS} PV max</li>
-      <li>+${CONFIG.LEVEL_UP_ATK_BONUS} Attaque</li>
-      <li>PV entièrement restaurés</li>
-    </ul>
-    <button class="btn-primary" data-action="continue-levelup">Continuer</button>
-  </div>`;
-}
+      <div class="editor-form">
+        <p class="field-label">Nouvelle question</p>
+        ${form}
+        <input type="text" class="menu-input" id="ed-explain" placeholder="Explication affichée après la réponse (facultatif)">
+        ${state.editorMsg ? `<p class="editor-msg ${state.editorMsg.type}">${escapeHtml(state.editorMsg.text)}</p>` : ''}
+        <button class="menu-primary-btn" data-action="editor-add">Ajouter la question</button>
+      </div>
 
-function renderGameOver() {
-  const total = state.stats.correct + state.stats.wrong;
-  const acc = total ? Math.round((state.stats.correct / total) * 100) : 0;
-  const enemy = ENEMIES[state.enemyIndex];
-  return `
-  <div class="screen end-screen">
-    <h2>🌙 Pas cette fois...</h2>
-    <p>La ${escapeHtml(enemy.name)} t'attend pour un nouvel essai.</p>
-    <div class="stats-box">
-      <p>Bonnes réponses : ${state.stats.correct}</p>
-      <p>Mauvaises réponses : ${state.stats.wrong}</p>
-      <p>Précision : ${acc}%</p>
-    </div>
-    <div class="btn-row">
-      <button class="btn-primary" data-action="retry">Réessayer</button>
-      <button class="btn-secondary" data-action="to-menu">Menu</button>
+      <div class="menu-tools">
+        <button class="menu-tool-btn" data-action="editor-export">⬇️ Exporter</button>
+        <label class="menu-tool-btn">⬆️ Importer<input type="file" id="editor-import" accept=".json,application/json" hidden></label>
+        <button class="menu-tool-btn" data-action="to-menu">← Retour</button>
+      </div>
+      <p class="hint">« Exporter » crée un fichier à importer sur un autre ordinateur (par exemple celui du vidéoprojecteur).</p>
     </div>
   </div>`;
 }
 
-function renderVictory() {
-  const total = state.stats.correct + state.stats.wrong;
-  const acc = total ? Math.round((state.stats.correct / total) * 100) : 0;
-  const message = state.practiceMode
-    ? `${escapeHtml(state.heroName)}, tu as relevé le défi grâce à ton savoir !`
-    : `${escapeHtml(state.heroName)}, tu as illuminé toutes les lanternes grâce à ton savoir !`;
-  return `
-  <div class="screen end-screen victory-screen">
-    <h2>🏆 Victoire !</h2>
-    <p>${message}</p>
-    <div class="stats-box">
-      <p>Bonnes réponses : ${state.stats.correct}</p>
-      <p>Mauvaises réponses : ${state.stats.wrong}</p>
-      <p>Précision : ${acc}%</p>
-    </div>
-    <div class="btn-row">
-      <button class="btn-primary" data-action="to-menu">Rejouer</button>
-    </div>
-  </div>`;
+function editorAdd() {
+  const key = state.editorBank;
+  const type = BANK_INFO[key].type;
+  const val = (id) => ((document.getElementById(id) || {}).value || '').trim();
+  const checked = document.querySelector('input[name="ed-answer"]:checked');
+  const ans = checked ? Number(checked.value) : 0;
+  const explain = val('ed-explain');
+  let q;
+
+  if (type === 'vf') {
+    if (!val('ed-question')) return editorError("Écris l'affirmation.");
+    q = { question: val('ed-question'), answer: ans === 1 };
+  } else {
+    const choices = [0, 1, 2, 3].map((i) => val('ed-choice-' + i));
+    if (choices.some((c) => !c)) return editorError('Remplis les 4 réponses.');
+    if (type === 'qsj') {
+      const clues = [1, 2, 3].map((n) => val('ed-clue-' + n));
+      if (clues.some((c) => !c)) return editorError('Écris les 3 indices.');
+      q = { clues, choices, answer: ans };
+    } else {
+      if (!val('ed-question')) return editorError('Écris la question.');
+      q = { question: val('ed-question'), choices, answer: ans };
+    }
+  }
+  if (explain) q.explain = explain;
+  (state.custom[key] = state.custom[key] || []).push(q);
+  saveCustom();
+  state.editorMsg = { type: 'ok', text: 'Question ajoutée !' };
+  render();
 }
 
-function escapeHtml(str) {
-  const div = document.createElement('div');
-  div.textContent = str;
-  return div.innerHTML;
+function editorError(text) {
+  state.editorMsg = { type: 'ko', text };
+  render();
+}
+
+function editorExport() {
+  const blob = new Blob([JSON.stringify(state.custom, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'quiz-quest-mes-questions.json';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+function editorImport(file) {
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const data = JSON.parse(reader.result);
+      let added = 0;
+      Object.keys(BANK_INFO).forEach((k) => {
+        if (Array.isArray(data[k])) {
+          state.custom[k] = (state.custom[k] || []).concat(data[k]);
+          added += data[k].length;
+        }
+      });
+      saveCustom();
+      state.editorMsg = { type: 'ok', text: `${added} question${added > 1 ? 's' : ''} importée${added > 1 ? 's' : ''}.` };
+    } catch (e) {
+      state.editorMsg = { type: 'ko', text: "Ce fichier n'est pas un export de Quiz Quest." };
+    }
+    render();
+  };
+  reader.readAsText(file);
+}
+
+// ---------- Vue animateur (2e écran) ----------
+
+const channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('quizquest') : null;
+
+function publish() {
+  if (!channel) return;
+  const m = state.match;
+  const snap = { screen: state.screen, paused: state.paused, timeLeft: state.timeLeft };
+  if (m && state.screen !== 'menu' && state.screen !== 'editor') {
+    const round = currentRound();
+    Object.assign(snap, {
+      round: { title: round.title, icon: round.icon, rules: round.rules(), index: m.r, count: m.rounds.length, q: m.q, qCount: round.count(state.setup) },
+      teams: m.teams.map((t) => ({ name: t.name, color: t.color, score: t.score, joker: t.joker })),
+      phase: m.phase, answering: m.answering,
+      players: m.players.map((p) => p && p.name),
+      question: m.question, cluesShown: m.cluesShown, disabled: m.disabled, hidden: m.hidden,
+      message: m.message, lit: m.lit, goal: m.goal
+    });
+  }
+  channel.postMessage({ type: 'state', state: snap });
+}
+
+if (channel) {
+  channel.onmessage = (e) => {
+    const msg = e.data || {};
+    if (msg.type === 'hello') publish();
+    if (msg.type === 'command') handleAction(msg.action, msg.data || {});
+  };
 }
 
 // ---------- Actions ----------
 
 function handleAction(action, data) {
-  if (action !== 'answer' && action !== 'team-answer') SoundEngine.click();
+  if (action !== 'answer') SoundEngine.click();
+  const s = state.setup;
   switch (action) {
-    case 'start-game': {
-      const nameInput = document.getElementById('hero-name-input');
-      newGame(nameInput ? nameInput.value : '', state.pendingTimeMode || 'normal', state.pendingMode || 'campaign', state.pendingEnemyId);
+    case 'start-match': startMatch(); break;
+    case 'next': next(); break;
+    case 'answer': answer(Number(data.index)); break;
+    case 'buzz': buzz(Number(data.team)); break;
+    case 'clue': nextClue(); break;
+    case 'joker': useJoker(data.team != null ? Number(data.team) : null); break;
+    case 'adjust-score': adjustScore(Number(data.team), Number(data.delta)); break;
+    case 'toggle-pause': togglePause(); break;
+    case 'quit':
+    case 'to-menu': quitToMenu(); break;
+    case 'toggle-sound': SoundEngine.toggleMute(); updateMuteBtn(); render(); break;
+
+    case 'set-level': s.level = data.level; saveSetup(); render(); break;
+    case 'set-per-team': s.perTeam = Number(data.count); saveSetup(); render(); break;
+    case 'set-time': {
+      s.timeMode = data.mode;
+      saveSetup();
+      const m = state.match;
+      // En pause pendant une question : le chrono repart avec la nouvelle durée à la reprise.
+      if (state.screen === 'match' && m && (m.phase === 'answer' || m.phase === 'steal')) state.timeLeft = questionDuration();
+      render();
       break;
     }
-    case 'resume-game':
-      resumeRun();
-      break;
-    case 'select-time-mode':
-      state.pendingTimeMode = data.mode;
+    case 'toggle-round': s.rounds[data.round] = !s.rounds[data.round]; saveSetup(); render(); break;
+    case 'add-player': {
+      const t = Number(data.team);
+      s.teams[t].players.push({ name: '', level: 'petits' });
+      saveSetup();
+      state.focusAfterRender = `[data-bind="player-name"][data-team="${t}"][data-player="${s.teams[t].players.length - 1}"]`;
       render();
       break;
-    case 'select-mode':
-      state.pendingMode = data.mode;
+    }
+    case 'remove-player': s.teams[Number(data.team)].players.splice(Number(data.player), 1); saveSetup(); render(); break;
+    case 'toggle-player-level': {
+      const p = s.teams[Number(data.team)].players[Number(data.player)];
+      p.level = p.level === 'petits' ? 'grands' : 'petits';
+      saveSetup();
       render();
       break;
-    case 'select-subject':
-      state.pendingEnemyId = data.enemyId;
-      render();
-      break;
-    case 'answer':
-      answerQuestion(Number(data.index));
-      break;
-    case 'start-match':
-      newMatch();
-      break;
-    case 'select-level':
-      state.pendingTeamLevel = data.level;
-      render();
-      break;
-    case 'select-team-questions':
-      state.pendingTeamQuestions = Number(data.count);
-      render();
-      break;
-    case 'team-answer':
-      answerTeam(Number(data.index));
-      break;
-    case 'next-turn':
-      nextTeamTurn();
-      break;
-    case 'adjust-score':
-      adjustScore(Number(data.team), Number(data.delta));
-      break;
-    case 'continue-levelup':
-      applyLevelUp();
-      break;
-    case 'retry':
-      retryRun();
-      break;
-    case 'to-menu':
-      backToMenu();
-      break;
-    case 'toggle-pause':
-      togglePause();
-      break;
-    case 'pause-nav':
-      state.pauseView = data.view;
-      render();
-      break;
-    case 'pause-select-time-mode':
-      state.timeMode = data.mode;
-      state.timeLeft = data.mode === 'none' ? null : (data.mode === 'fast' ? CONFIG.FAST_QUESTION_TIME : CONFIG.QUESTION_TIME);
-      render();
-      break;
-    case 'pause-toggle-sound':
-      SoundEngine.toggleMute();
-      updateMuteBtn();
-      render();
-      break;
-    case 'pause-select-level':
-      selectLevel(Number(data.enemyIndex));
-      break;
-    case 'pause-quit':
-      quitToMenu();
-      break;
-    case 'noop':
-      break;
+    }
+
+    case 'open-presenter': window.open('presenter.html', 'quizquest-presenter', 'width=900,height=700'); break;
+    case 'open-editor': state.screen = 'editor'; state.editorMsg = null; render(); break;
+    case 'editor-bank': state.editorBank = data.bank; state.editorMsg = null; render(); break;
+    case 'editor-add': editorAdd(); break;
+    case 'editor-delete': state.custom[state.editorBank].splice(Number(data.index), 1); saveCustom(); render(); break;
+    case 'editor-export': editorExport(); break;
+    case 'noop': break;
   }
 }
+
+const app = document.getElementById('app');
+
+app.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-action]');
+  if (!btn || btn.disabled) return;
+  handleAction(btn.dataset.action, btn.dataset);
+});
+
+app.addEventListener('input', (e) => {
+  const el = e.target;
+  if (el.dataset.bind === 'team-name') state.setup.teams[Number(el.dataset.team)].name = el.value;
+  else if (el.dataset.bind === 'player-name') state.setup.teams[Number(el.dataset.team)].players[Number(el.dataset.player)].name = el.value;
+  else return;
+  saveSetup();
+});
+
+app.addEventListener('change', (e) => {
+  if (e.target.id === 'editor-import' && e.target.files[0]) editorImport(e.target.files[0]);
+});
+
+function toggleFullscreen() {
+  if (document.fullscreenElement) document.exitFullscreen();
+  else document.documentElement.requestFullscreen().catch(() => {});
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.target.tagName === 'INPUT') {
+    // Entrée dans un prénom : ajoute directement le joueur suivant.
+    if (e.key === 'Enter' && e.target.dataset.bind === 'player-name') {
+      handleAction('add-player', { team: e.target.dataset.team });
+    }
+    return;
+  }
+  const key = e.key.toLowerCase();
+  if (key === 'f') { toggleFullscreen(); return; }
+  if (key === 'escape' && isPlaying()) { togglePause(); return; }
+  if (state.paused) return;
+
+  if (key === 'enter' || key === ' ') {
+    if (isPlaying()) { e.preventDefault(); next(); }
+    return;
+  }
+  if (state.screen !== 'match') return;
+  const n = ['1', '2', '3', '4'].indexOf(key);
+  if (n !== -1 && n < state.match.question.choices.length) answer(n);
+  else if (key === 'i') nextClue();
+  else if (key === 'j') useJoker(null);
+  else if (CONFIG.BUZZER_KEYS.includes(key)) buzz(CONFIG.BUZZER_KEYS.indexOf(key));
+});
 
 const muteBtn = document.getElementById('mute-toggle');
 function updateMuteBtn() {
@@ -879,48 +997,16 @@ muteBtn.addEventListener('click', () => {
   if (!SoundEngine.isMuted()) SoundEngine.click();
 });
 updateMuteBtn();
-
-document.getElementById('app').addEventListener('click', (e) => {
-  const btn = e.target.closest('[data-action]');
-  if (!btn) return;
-  handleAction(btn.dataset.action, btn.dataset);
-});
-
-document.getElementById('app').addEventListener('input', (e) => {
-  if (e.target.dataset.bind === 'team-name') {
-    state.pendingTeamNames[Number(e.target.dataset.team)] = e.target.value;
-  }
-});
-
-document.addEventListener('keydown', (e) => {
-  if (e.target.tagName === 'INPUT') return;
-  if (e.key === 'Escape' && isPlaying()) {
-    togglePause();
-    return;
-  }
-  if (state.screen === 'teams' && !state.paused) {
-    if ((e.key === 'Enter' || e.key === ' ') && state.match.phase === 'reveal') {
-      e.preventDefault();
-      nextTeamTurn();
-      return;
-    }
-    const k = ['1', '2', '3', '4'].indexOf(e.key);
-    if (k !== -1 && state.currentQuestion.choices[k] !== undefined) answerTeam(k);
-    return;
-  }
-  if (state.screen !== 'battle' || state.locked || state.paused || !state.currentQuestion) return;
-  const idx = ['1', '2', '3', '4'].indexOf(e.key);
-  if (idx !== -1 && state.currentQuestion.choices[idx] !== undefined) {
-    answerQuestion(idx);
-  }
-});
+document.getElementById('fullscreen-toggle').addEventListener('click', toggleFullscreen);
 
 render();
 
 if (Scene3D.isAvailable()) {
   Scene3D.init(document.getElementById('scene3d-root')).then((ok) => {
-    if (ok && state.screen === 'battle') Scene3D.setupBattle(state.enemy);
-    if (ok && state.match && isPlaying()) Scene3D.setTeams(state.match.teams);
+    if (ok && state.match && state.screen !== 'menu') {
+      Scene3D.setTeams(state.match.teams);
+      Scene3D.setHallLanterns(state.match.goal, state.match.lit);
+    }
     render();
   });
 }

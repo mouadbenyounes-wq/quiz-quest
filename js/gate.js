@@ -10,7 +10,9 @@
   const gate = document.getElementById('access-gate');
   if (!gate) return;
 
-  if (localStorage.getItem(STORAGE_KEY) === 'true') {
+  // En local (ordinateur du beamer, lancé avec le script de lancement), pas de mot de passe.
+  const isLocal = ['localhost', '127.0.0.1', '[::1]', ''].includes(location.hostname);
+  if (isLocal || localStorage.getItem(STORAGE_KEY) === 'true') {
     gate.remove();
     return;
   }

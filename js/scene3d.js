@@ -1,14 +1,14 @@
-// Scène 3D construite avec Three.js : une salle aux arcades (colonnes,
-// tapis, petites lanternes) au centre de laquelle flotte la Lanterne du
-// Savoir, le personnage qui pose les questions.
+// Scène 3D construite avec Three.js : une salle aux arcades au centre de
+// laquelle flotte la Lanterne du Savoir, qui pose les questions. Autour,
+// les lanternes de la salle s'allument une à une (objectif commun).
 //
-// Aucun personnage vivant n'est représenté : la lanterne est construite en
-// code (formes géométriques), le sol et les colonnes viennent du pack CC0
-// "Mini Arena" de Kenney, les petites lanternes du "Graveyard Kit".
+// Aucun personnage vivant n'est représenté : les lanternes sont construites
+// en code (formes géométriques) ; le sol et les colonnes viennent du pack
+// CC0 "Mini Arena" de Kenney.
 //
-// Ce module ne connaît rien du quizz : game.js l'appelle pour changer la
-// couleur de la lanterne, la faire réagir (bonne / mauvaise réponse) et, en
-// mode équipe, allumer le podium de l'équipe dont c'est le tour.
+// Ce module ne connaît rien du quiz : game.js l'appelle pour changer la
+// couleur de la lanterne, la faire réagir, allumer le podium de l'équipe
+// dont c'est le tour et allumer les lanternes de la salle.
 //
 // Important : le chargement des fichiers .glb passe par fetch(), ce que les
 // navigateurs bloquent pour une page ouverte en double-clic (file://). Il faut
@@ -16,8 +16,7 @@
 
 const Scene3D = (() => {
   const PACKS = {
-    arena: 'assets/kenney-mini-arena/',
-    graveyard: 'assets/kenney-graveyard-kit/'
+    arena: 'assets/kenney-mini-arena/'
   };
 
   const GOLD = 0xd4a63a;
@@ -27,6 +26,9 @@ const Scene3D = (() => {
   let tileSize = 2;
   let lantern = null;   // { group, glassMat, flameMat, light, color, anim }
   let podiums = [];     // [{ group, topMat, light, color }]
+  let hallSlots = [];   // positions [x, z] des lanternes de la salle
+  let hallLanterns = []; // lanternes construites (allumées ou non)
+  let hemi = null;
   let activeTeam = null;
   let ready = false;
   let lastTick = 0;
@@ -77,8 +79,7 @@ const Scene3D = (() => {
 
   // ---------- Lanterne du Savoir (construite en code) ----------
 
-  function buildLantern(color) {
-    const H = tileSize * 1.45;   // hauteur totale
+  function buildLantern(color, H = tileSize * 1.45, withLight = true) {
     const R = H * 0.22;          // rayon du corps
     const group = new THREE.Group();
     const gold = metal();
@@ -124,9 +125,12 @@ const Scene3D = (() => {
     flame.scale.y = 1.5;
     flame.position.y = glass.position.y - glassH * 0.08;
     group.add(flame);
-    const light = new THREE.PointLight(color, 1.6, tileSize * 4.5, 2);
-    light.position.y = flame.position.y;
-    group.add(light);
+    let light = null;
+    if (withLight) {
+      light = new THREE.PointLight(color, 1.6, tileSize * 4.5, 2);
+      light.position.y = flame.position.y;
+      group.add(light);
+    }
 
     // Toit en pointe (6 pans) + petit dôme
     const roofY = H * 0.12 + glassH;
@@ -149,7 +153,7 @@ const Scene3D = (() => {
     group.traverse((c) => { if (c.isMesh) c.castShadow = true; });
     scene.add(group);
 
-    return { group, glassMat, flameMat, light, color: new THREE.Color(color), anim: null, baseY: tileSize * 0.25 };
+    return { group, glassMat, flame, flameMat, light, color: new THREE.Color(color), anim: null, baseY: tileSize * 0.25 };
   }
 
   function setLanternColor(color) {
@@ -157,7 +161,7 @@ const Scene3D = (() => {
     lantern.color.set(color);
     lantern.glassMat.color.set(color);
     lantern.glassMat.emissive.set(color);
-    lantern.light.color.set(color);
+    if (lantern.light) lantern.light.color.set(color);
   }
 
   function startAnim(type, duration) {
@@ -209,6 +213,48 @@ const Scene3D = (() => {
     lantern.light.intensity = Math.max(0.2, lightI);
   }
 
+  // ---------- Lanternes de la salle (objectif commun) ----------
+
+  const LIT_COLOR = new THREE.Color(0xffc94a);
+  const OFF_COLOR = new THREE.Color(0x3a3448);
+
+  function setHallLanterns(goal, lit) {
+    goal = Math.min(goal, hallSlots.length);
+    while (hallLanterns.length < goal) {
+      const [x, z] = hallSlots[hallLanterns.length];
+      const l = buildLantern(0xffc94a, tileSize * 0.5, false);
+      l.group.position.set(x, 0, z);
+      l.lit = false;
+      l.pop = 0;
+      hallLanterns.push(l);
+    }
+    hallLanterns.forEach((l, i) => {
+      l.group.visible = i < goal;
+      const on = i < lit;
+      if (on && !l.lit) l.pop = performance.now();
+      l.lit = on;
+      l.glassMat.color.copy(on ? LIT_COLOR : OFF_COLOR);
+      l.glassMat.emissive.copy(on ? LIT_COLOR : OFF_COLOR);
+      l.glassMat.emissiveIntensity = on ? 1.1 : 0.05;
+      l.flame.visible = on;
+    });
+    // La salle entière s'éclaire un peu plus à chaque lanterne allumée.
+    if (hemi) hemi.intensity = 0.6 + 0.5 * (goal ? lit / goal : 0);
+  }
+
+  function updateHallLanterns(now) {
+    hallLanterns.forEach((l) => {
+      let sc = 1;
+      if (l.pop) {
+        const p = Math.min((now - l.pop) / 700, 1);
+        sc = 1 + Math.sin(p * Math.PI) * 0.6;
+        if (p >= 1) l.pop = 0;
+      }
+      l.group.scale.setScalar(sc);
+      if (l.lit) l.glassMat.emissiveIntensity = 1 + Math.sin(now / 300 + l.group.position.x) * 0.15;
+    });
+  }
+
   // ---------- Podiums des équipes ----------
 
   function buildPodium(x) {
@@ -245,10 +291,9 @@ const Scene3D = (() => {
   // ---------- Décor ----------
 
   async function buildHall() {
-    const [floor, column, smallLantern] = await Promise.all([
+    const [floor, column] = await Promise.all([
       loadModel('arena', 'floor.glb'),
-      loadModel('arena', 'column.glb'),
-      loadModel('graveyard', 'lantern-candle.glb')
+      loadModel('arena', 'column.glb')
     ]);
 
     const floorSize = boxSize(floor);
@@ -297,14 +342,13 @@ const Scene3D = (() => {
     for (let i = 0; i <= 4; i++) backPts.push([-edge + (i * 2 * edge) / 4, -edge]);
     addArcade(backPts, 0);
 
-    // Petites lanternes posées entre les colonnes du fond
-    for (let i = 0; i < 4; i++) {
-      const lp = cloneScaledToHeight(smallLantern, 0xffd54f, tileSize * 0.45);
-      lp.position.set(-edge + ((i + 0.5) * 2 * edge) / 4, 0, -edge + tileSize * 0.3);
-      scene.add(lp);
-      const glow = new THREE.PointLight(0xffc46b, 0.5, tileSize * 2, 2);
-      glow.position.set(lp.position.x, tileSize * 0.4, lp.position.z);
-      scene.add(glow);
+    // Emplacements des lanternes de la salle (objectif commun) : le long du
+    // fond, puis sur les côtés en avançant vers la caméra.
+    hallSlots = [];
+    for (let i = 0; i < 4; i++) hallSlots.push([-edge + ((i + 0.5) * 2 * edge) / 4, -edge + tileSize * 0.35]);
+    for (let k = 0; k < 6; k++) {
+      const z = -edge + tileSize * (0.9 + k * 0.75);
+      hallSlots.push([-edge + tileSize * 0.35, z], [edge - tileSize * 0.35, z]);
     }
 
     // Ciel étoilé + croissant de lune derrière les arcades
@@ -334,6 +378,7 @@ const Scene3D = (() => {
     lastTick = now;
     updateLantern(now);
     updatePodiums(now);
+    updateHallLanterns(now);
     renderer.render(scene, camera);
   }
 
@@ -361,7 +406,8 @@ const Scene3D = (() => {
       renderer.shadowMap.enabled = true;
       container.appendChild(renderer.domElement);
 
-      scene.add(new THREE.HemisphereLight(0xfff0d8, 0x2a1830, 0.75));
+      hemi = new THREE.HemisphereLight(0xfff0d8, 0x2a1830, 0.6);
+      scene.add(hemi);
       const sun = new THREE.DirectionalLight(0xffe2b0, 0.7);
       sun.castShadow = true;
       sun.shadow.mapSize.set(1024, 1024);
@@ -393,15 +439,6 @@ const Scene3D = (() => {
 
     isReady: () => ready,
 
-    // Mode solo : prépare la lanterne de la matière en cours.
-    setupBattle(def) {
-      if (!ready) return;
-      this.setTeams(null);
-      setLanternColor((def.model && def.model.color) || 0x4fc3f7);
-      lantern.baseY = tileSize * 0.25 * ((def.model && def.model.scaleMul) || 1);
-      startAnim('talk', 400);
-    },
-
     // Mode équipe : teams = [{ color }, { color }] ou null pour masquer les podiums.
     setTeams(teams) {
       if (!ready) return;
@@ -413,6 +450,7 @@ const Scene3D = (() => {
     },
 
     setActiveTeam(i) { activeTeam = i; },
+    setHallLanterns(goal, lit) { if (ready) setHallLanterns(goal, lit); },
     setColor(color) { if (ready) setLanternColor(color); },
 
     // 'talk' (nouvelle question), 'happy' (bonne réponse), 'sad' (mauvaise), 'finale' (fin de partie)
@@ -421,11 +459,6 @@ const Scene3D = (() => {
       const durations = { talk: 400, happy: 900, sad: 600, finale: 1800 };
       startAnim(type, durations[type] || 500);
     },
-
-    // Compatibilité avec le mode solo (game.js) :
-    // le "héros attaque" = bonne réponse, "l'ennemi attaque" = mauvaise réponse.
-    attack(who) { this.react(who === 'hero' ? 'happy' : 'sad'); },
-    defeat(who) { if (who === 'enemy') this.react('finale'); },
 
     show() { if (container) container.style.display = 'block'; onResize(); },
     hide() { if (container) container.style.display = 'none'; }
