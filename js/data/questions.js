@@ -85,3 +85,78 @@ const QUESTION_BANKS = {
     { question: "Avec quel fils le prophète Ibrahim a-t-il construit la Kaaba ?", choices: ["Ishaq", "Ismaël", "Yaqoub", "Youssouf"], answer: 1 }
   ]
 };
+
+// ---------- Questions sur la religion (mode équipe contre équipe) ----------
+// Deux niveaux pour que tout le monde puisse participer :
+// - religion_petits : 7-10 ans, notions de base
+// - religion_grands : 11-15 ans, un peu plus d'histoire et de détails
+// "explain" (facultatif) est affiché après la réponse pour apprendre ensemble.
+
+SUBJECT_LABELS.religion_petits = 'Religion — Petits (7-10 ans)';
+SUBJECT_LABELS.religion_grands = 'Religion — Grands (11-15 ans)';
+
+QUESTION_BANKS.religion_petits = [
+  { question: "Combien y a-t-il de piliers de l'islam ?", choices: ["3", "5", "7", "10"], answer: 1 },
+  { question: "Combien de prières obligatoires fait-on chaque jour ?", choices: ["2", "3", "5", "7"], answer: 2 },
+  { question: "Quel est le livre saint des musulmans ?", choices: ["Le Coran", "Le dictionnaire", "Un livre de contes", "Un atlas"], answer: 0 },
+  { question: "Pendant quel mois les musulmans jeûnent-ils ?", choices: ["Chawwal", "Ramadan", "Rajab", "Mouharram"], answer: 1 },
+  { question: "Que dit-on avant de commencer à manger ?", choices: ["Bismillah", "Au revoir", "Amine", "Bonne nuit"], answer: 0, explain: "Bismillah veut dire « Au nom d'Allah »." },
+  { question: "Que dit-on pour remercier Allah ?", choices: ["Inchallah", "Alhamdoulillah", "Bismillah", "Salam"], answer: 1, explain: "Alhamdoulillah veut dire « Louange à Allah »." },
+  { question: "Vers quelle ville se tourne-t-on pour prier ?", choices: ["Médine", "Le Caire", "La Mecque", "Jérusalem"], answer: 2 },
+  { question: "Comment s'appelle la fête à la fin du Ramadan ?", choices: ["Aïd al-Fitr", "Aïd al-Adha", "Achoura", "Le Mawlid"], answer: 0 },
+  { question: "Quel prophète a construit une grande arche ?", choices: ["Moussa", "Nouh", "Youssouf", "Issa"], answer: 1 },
+  { question: "Qui est le premier être humain et le premier prophète ?", choices: ["Ibrahim", "Nouh", "Adam", "Idriss"], answer: 2 },
+  { question: "Comment s'appelle l'endroit où les musulmans prient ensemble ?", choices: ["L'école", "La mosquée", "La bibliothèque", "Le marché"], answer: 1 },
+  { question: "Comment s'appelle l'appel à la prière ?", choices: ["L'adhan", "La zakat", "Le hajj", "La sadaqa"], answer: 0 },
+  { question: "Que fait-on avant la prière pour se purifier ?", choices: ["On mange", "Les ablutions (woudou)", "On court", "On dort"], answer: 1 },
+  { question: "Quel prophète a été avalé par une baleine ?", choices: ["Younous", "Ayyoub", "Salih", "Houd"], answer: 0 },
+  { question: "Comment s'appelle la première sourate du Coran ?", choices: ["An-Nas", "Al-Ikhlas", "Al-Fatiha", "Al-Baqara"], answer: 2 },
+  { question: "Que dit-on quand on rencontre un musulman ?", choices: ["As-salamou alaykoum", "Bon appétit", "Bismillah", "Alhamdoulillah"], answer: 0 },
+  { question: "Que répond-on à « As-salamou alaykoum » ?", choices: ["Merci", "Wa alaykoum as-salam", "Bismillah", "Au revoir"], answer: 1 },
+  { question: "Qui est le dernier prophète ?", choices: ["Issa", "Moussa", "Ibrahim", "Mohammed ﷺ"], answer: 3 },
+  { question: "Comment s'appelle la prière de l'aube ?", choices: ["Al-Fajr", "Al-Asr", "Al-Maghrib", "Al-Icha"], answer: 0 },
+  { question: "Dans quelle ville est né le Prophète Mohammed ﷺ ?", choices: ["Médine", "La Mecque", "Damas", "Bagdad"], answer: 1 },
+  { question: "Comment s'appelle le pèlerinage à La Mecque ?", choices: ["Le Hajj", "Le Ramadan", "L'Aïd", "La Zakat"], answer: 0 },
+  { question: "Comment l'islam nous demande-t-il de traiter nos parents ?", choices: ["Les ignorer", "Être bon et respectueux avec eux", "Leur crier dessus", "Ne jamais les aider"], answer: 1 },
+  { question: "Quel prophète a été jeté dans un puits par ses frères ?", choices: ["Youssouf", "Yaqoub", "Ismaïl", "Loût"], answer: 0 },
+  { question: "Qui est la mère du prophète Issa (Jésus) ?", choices: ["Khadija", "Aïcha", "Maryam", "Fatima"], answer: 2, explain: "Une sourate entière du Coran porte son nom : la sourate Maryam." },
+  { question: "Quel prophète a reçu la Torah ?", choices: ["Moussa", "Dawoud", "Issa", "Nouh"], answer: 0 },
+  { question: "Quelle fête rappelle le sacrifice du prophète Ibrahim ?", choices: ["Aïd al-Fitr", "Aïd al-Adha", "Le Nouvel An", "Achoura"], answer: 1 },
+  { question: "Combien de rak'at compte la prière du Fajr ?", choices: ["2", "3", "4", "5"], answer: 0 },
+  { question: "Que dit-on quand on veut faire quelque chose plus tard ?", choices: ["Alhamdoulillah", "Inchallah", "Bismillah", "Salam"], answer: 1, explain: "Inchallah veut dire « Si Allah le veut »." },
+  { question: "Quand on aide quelqu'un ou qu'on partage, c'est…", choices: ["Une bonne action", "Une bêtise", "Interdit", "Inutile"], answer: 0 },
+  { question: "Avec quelle main mange-t-on selon la sunna ?", choices: ["La main gauche", "La main droite", "Les deux pieds", "Peu importe"], answer: 1 }
+];
+
+QUESTION_BANKS.religion_grands = [
+  { question: "Combien de sourates contient le Coran ?", choices: ["99", "100", "114", "120"], answer: 2 },
+  { question: "Quel ange a transmis le Coran au Prophète ﷺ ?", choices: ["Mikaïl", "Jibril", "Israfil", "Malik"], answer: 1 },
+  { question: "Dans quelle grotte le Prophète ﷺ a-t-il reçu la première révélation ?", choices: ["La grotte de Thawr", "La grotte de Hira", "La grotte d'Ouhoud", "La grotte des Gens de la Caverne"], answer: 1 },
+  { question: "Quel est le premier mot révélé du Coran ?", choices: ["Qoul (Dis)", "Iqra (Lis)", "Bismillah", "Alhamdoulillah"], answer: 1 },
+  { question: "Quelle est la plus longue sourate du Coran ?", choices: ["Al-Fatiha", "Al-Baqara", "Al-Kahf", "Yasin"], answer: 1 },
+  { question: "Comment s'appelle l'émigration du Prophète ﷺ de La Mecque à Médine ?", choices: ["L'Hégire", "Le Hajj", "L'Isra", "La Omra"], answer: 0, explain: "Le calendrier musulman commence avec l'Hégire." },
+  { question: "Combien de rak'at compte la prière du Maghrib ?", choices: ["2", "3", "4", "5"], answer: 1 },
+  { question: "Combien de rak'at compte la prière du Dhohr ?", choices: ["2", "3", "4", "6"], answer: 2 },
+  { question: "Combien y a-t-il de piliers de la foi (arkan al-iman) ?", choices: ["4", "5", "6", "7"], answer: 2, explain: "Croire en Allah, Ses anges, Ses livres, Ses messagers, le Jour dernier et le destin." },
+  { question: "Comment s'appelle l'aumône obligatoire, un des piliers de l'islam ?", choices: ["La sadaqa", "La zakat", "Le waqf", "La fidya"], answer: 1 },
+  { question: "Quelle nuit est « meilleure que mille mois » ?", choices: ["La nuit du Destin (Laylat al-Qadr)", "La nuit de l'Aïd", "La nuit d'Achoura", "La première nuit de l'année"], answer: 0 },
+  { question: "Quel prophète a reçu le Zabour (les Psaumes) ?", choices: ["Souleiman", "Dawoud", "Moussa", "Zakariya"], answer: 1 },
+  { question: "Avec quel fils le prophète Ibrahim a-t-il construit la Kaaba ?", choices: ["Ishaq", "Ismaïl", "Yaqoub", "Youssouf"], answer: 1 },
+  { question: "Qui est la première épouse du Prophète ﷺ ?", choices: ["Aïcha", "Khadija", "Hafsa", "Sawda"], answer: 1 },
+  { question: "Qui est le premier calife après le Prophète ﷺ ?", choices: ["Omar", "Othman", "Ali", "Abou Bakr"], answer: 3 },
+  { question: "Combien de prophètes sont cités par leur nom dans le Coran ?", choices: ["15", "25", "40", "100"], answer: 1 },
+  { question: "Quelle sourate ne commence pas par « Bismillah » ?", choices: ["At-Tawba", "Al-Fatiha", "Yasin", "Al-Mulk"], answer: 0 },
+  { question: "Quel prophète est connu pour sa grande patience face à la maladie ?", choices: ["Ayyoub", "Younous", "Loût", "Houd"], answer: 0 },
+  { question: "Quel prophète comprenait le langage des animaux, comme celui des fourmis ?", choices: ["Dawoud", "Souleiman", "Salih", "Chouaïb"], answer: 1 },
+  { question: "Quelle est la dernière sourate du Coran ?", choices: ["Al-Falaq", "An-Nas", "Al-Ikhlas", "Al-Kawthar"], answer: 1 },
+  { question: "Quelle sourate équivaut au tiers du Coran ?", choices: ["Al-Ikhlas", "Al-Kawthar", "Al-Asr", "An-Nasr"], answer: 0 },
+  { question: "Dans quelle ville le Prophète ﷺ est-il enterré ?", choices: ["La Mecque", "Médine", "Jérusalem", "Taïf"], answer: 1 },
+  { question: "Quel compagnon appelait à la prière au temps du Prophète ﷺ ?", choices: ["Bilal", "Omar", "Khalid", "Salman"], answer: 0 },
+  { question: "Pendant quel mois a lieu le Hajj ?", choices: ["Ramadan", "Mouharram", "Dhoul-Hijja", "Rajab"], answer: 2 },
+  { question: "Combien de tours fait-on autour de la Kaaba pendant le tawaf ?", choices: ["3", "5", "7", "10"], answer: 2 },
+  { question: "Quel prophète est surnommé « Khalil Allah » (l'ami intime d'Allah) ?", choices: ["Ibrahim", "Moussa", "Nouh", "Issa"], answer: 0 },
+  { question: "Comment s'appelle le voyage nocturne du Prophète ﷺ de La Mecque à Jérusalem ?", choices: ["L'Hégire", "Al-Isra", "Le Hajj", "La Omra"], answer: 1 },
+  { question: "Quelle mosquée de Jérusalem est le troisième lieu saint de l'islam ?", choices: ["Al-Aqsa", "Al-Azhar", "La mosquée de Qouba", "La mosquée des Omeyyades"], answer: 0 },
+  { question: "Pendant combien d'années environ le Coran a-t-il été révélé ?", choices: ["3 ans", "10 ans", "23 ans", "40 ans"], answer: 2 },
+  { question: "Quel est le premier pilier de l'islam ?", choices: ["La prière", "Le jeûne", "L'attestation de foi (chahada)", "Le pèlerinage"], answer: 2 }
+];

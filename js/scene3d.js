@@ -1,12 +1,14 @@
-// Scène 3D de l'arène de combat, construite avec Three.js et des modèles CC0
-// de Kenney (voir assets/*/LICENSE.txt) : sol/décor de "Mini Arena", monstres
-// et pierres tombales de "Graveyard Kit", orc de "Mini Dungeon".
+// Scène 3D construite avec Three.js : une salle aux arcades (colonnes,
+// tapis, petites lanternes) au centre de laquelle flotte la Lanterne du
+// Savoir, le personnage qui pose les questions.
 //
-// Tous les personnages Kenney utilisés ici partagent le même jeu d'animations
-// nommées (idle, attack-melee-right, die, ...), qu'on rejoue via AnimationMixer.
+// Aucun personnage vivant n'est représenté : la lanterne est construite en
+// code (formes géométriques), le sol et les colonnes viennent du pack CC0
+// "Mini Arena" de Kenney, les petites lanternes du "Graveyard Kit".
 //
-// Ce module ne connaît rien du quizz : game.js l'appelle juste pour positionner
-// les personnages et jouer une animation (attaque, coup reçu, défaite).
+// Ce module ne connaît rien du quizz : game.js l'appelle pour changer la
+// couleur de la lanterne, la faire réagir (bonne / mauvaise réponse) et, en
+// mode équipe, allumer le podium de l'équipe dont c'est le tour.
 //
 // Important : le chargement des fichiers .glb passe par fetch(), ce que les
 // navigateurs bloquent pour une page ouverte en double-clic (file://). Il faut
@@ -15,20 +17,21 @@
 const Scene3D = (() => {
   const PACKS = {
     arena: 'assets/kenney-mini-arena/',
-    graveyard: 'assets/kenney-graveyard-kit/',
-    dungeon: 'assets/kenney-mini-dungeon/'
+    graveyard: 'assets/kenney-graveyard-kit/'
   };
+
+  const GOLD = 0xd4a63a;
 
   let renderer, scene, camera;
   let container = null;
   let tileSize = 2;
-  let charTargetHeight = 1.7; // recalculé une fois la taille réelle des tuiles connue (voir buildArena)
-  let heroRig = null;
-  let enemyRig = null;
+  let lantern = null;   // { group, glassMat, flameMat, light, color, anim }
+  let podiums = [];     // [{ group, topMat, light, color }]
+  let activeTeam = null;
   let ready = false;
   let lastTick = 0;
 
-  const cache = new Map(); // "pack/file" -> { scene, animations } (jamais modifié, seulement cloné)
+  const cache = new Map();
   const loader = (typeof THREE !== 'undefined' && THREE.GLTFLoader) ? new THREE.GLTFLoader() : null;
 
   function loadModel(pack, file) {
@@ -36,28 +39,18 @@ const Scene3D = (() => {
     if (cache.has(key)) return Promise.resolve(cache.get(key));
     return new Promise((resolve, reject) => {
       loader.load(PACKS[pack] + file, (gltf) => {
-        const entry = { scene: gltf.scene, animations: gltf.animations || [] };
-        cache.set(key, entry);
-        resolve(entry);
+        cache.set(key, gltf.scene);
+        resolve(gltf.scene);
       }, undefined, reject);
     });
   }
 
-  function cloneSource(source) {
-    // .clone() casse les meshes skinnés (character-soldier.glb, character-orc.glb ont un rig) :
-    // leurs os restent liés au squelette d'origine, jamais mis à jour car détaché de la scène.
-    // SkeletonUtils.clone() re-lie correctement le squelette cloné (et gère aussi les objets
-    // sans squelette sans problème, donc on l'utilise partout).
-    return THREE.SkeletonUtils ? THREE.SkeletonUtils.clone(source) : source.clone(true);
-  }
-
   function cloneTinted(source, color) {
-    const clone = cloneSource(source);
+    const clone = source.clone(true);
     clone.traverse((child) => {
       if (child.isMesh) {
         child.material = child.material.clone();
         if (color != null) child.material.color.set(color);
-        child.material.transparent = true;
         child.castShadow = true;
         child.receiveShadow = true;
       }
@@ -66,15 +59,11 @@ const Scene3D = (() => {
   }
 
   function boxSize(obj) {
-    const box = new THREE.Box3().setFromObject(obj);
     const size = new THREE.Vector3();
-    box.getSize(size);
+    new THREE.Box3().setFromObject(obj).getSize(size);
     return size;
   }
 
-  // Chaque pack Kenney a sa propre échelle interne. On normalise chaque prop
-  // par rapport à tileSize (dérivé du sol) pour que tout s'assemble à une
-  // échelle cohérente, quel que soit le pack d'origine.
   function cloneScaledToHeight(source, color, targetHeight) {
     const model = cloneTinted(source, color);
     const h = boxSize(model).y || targetHeight;
@@ -82,167 +71,269 @@ const Scene3D = (() => {
     return model;
   }
 
-  async function buildArena() {
-    const models = await Promise.all([
+  function metal(color = GOLD) {
+    return new THREE.MeshStandardMaterial({ color, metalness: 0.7, roughness: 0.35 });
+  }
+
+  // ---------- Lanterne du Savoir (construite en code) ----------
+
+  function buildLantern(color) {
+    const H = tileSize * 1.45;   // hauteur totale
+    const R = H * 0.22;          // rayon du corps
+    const group = new THREE.Group();
+    const gold = metal();
+
+    // Pied
+    const foot = new THREE.Mesh(new THREE.CylinderGeometry(R * 0.75, R * 0.95, H * 0.06, 6), gold);
+    foot.position.y = H * 0.03;
+    group.add(foot);
+    const footRing = new THREE.Mesh(new THREE.CylinderGeometry(R * 1.02, R * 0.8, H * 0.06, 6), gold);
+    footRing.position.y = H * 0.09;
+    group.add(footRing);
+
+    // Verre coloré (corps hexagonal légèrement évasé vers le haut)
+    const glassH = H * 0.42;
+    const glassMat = new THREE.MeshStandardMaterial({
+      color, emissive: color, emissiveIntensity: 0.55,
+      transparent: true, opacity: 0.82, roughness: 0.25, side: THREE.DoubleSide
+    });
+    const glass = new THREE.Mesh(new THREE.CylinderGeometry(R * 1.05, R * 0.9, glassH, 6, 1, true), glassMat);
+    glass.position.y = H * 0.12 + glassH / 2;
+    group.add(glass);
+
+    // Montants dorés aux 6 coins
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(R * 0.08, glassH, R * 0.08), gold);
+      const r = R * 0.98;
+      bar.position.set(Math.sin(a) * r, glass.position.y, Math.cos(a) * r);
+      bar.rotation.y = a;
+      group.add(bar);
+    }
+    // Bandeaux dorés haut / milieu / bas du verre
+    [0.12, 0.12 + 0.21, 0.12 + 0.42].forEach((y, i) => {
+      const rad = i === 2 ? R * 1.08 : (i === 1 ? R * 1.0 : R * 0.93);
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(rad, rad, H * 0.025, 6), gold);
+      band.position.y = H * y;
+      group.add(band);
+    });
+
+    // Flamme intérieure + lumière
+    const flameMat = new THREE.MeshBasicMaterial({ color: 0xfff1b8 });
+    const flame = new THREE.Mesh(new THREE.SphereGeometry(R * 0.28, 16, 12), flameMat);
+    flame.scale.y = 1.5;
+    flame.position.y = glass.position.y - glassH * 0.08;
+    group.add(flame);
+    const light = new THREE.PointLight(color, 1.6, tileSize * 4.5, 2);
+    light.position.y = flame.position.y;
+    group.add(light);
+
+    // Toit en pointe (6 pans) + petit dôme
+    const roofY = H * 0.12 + glassH;
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(R * 1.18, H * 0.2, 6), gold);
+    roof.position.y = roofY + H * 0.1;
+    group.add(roof);
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(R * 0.22, 16, 12), gold);
+    dome.position.y = roofY + H * 0.21;
+    group.add(dome);
+
+    // Croissant au sommet
+    const crescent = new THREE.Mesh(
+      new THREE.TorusGeometry(R * 0.28, R * 0.06, 8, 24, Math.PI * 1.35),
+      metal(0xffd75e)
+    );
+    crescent.position.y = roofY + H * 0.33;
+    crescent.rotation.z = Math.PI * 0.82;
+    group.add(crescent);
+
+    group.traverse((c) => { if (c.isMesh) c.castShadow = true; });
+    scene.add(group);
+
+    return { group, glassMat, flameMat, light, color: new THREE.Color(color), anim: null, baseY: tileSize * 0.25 };
+  }
+
+  function setLanternColor(color) {
+    if (!lantern) return;
+    lantern.color.set(color);
+    lantern.glassMat.color.set(color);
+    lantern.glassMat.emissive.set(color);
+    lantern.light.color.set(color);
+  }
+
+  function startAnim(type, duration) {
+    if (!lantern) return;
+    lantern.anim = { type, start: performance.now(), duration };
+  }
+
+  function updateLantern(now) {
+    if (!lantern) return;
+    const t = now / 1000;
+    let y = lantern.baseY + Math.sin(t * 1.6) * tileSize * 0.05;
+    let rotY = t * 0.35;
+    let offsetX = 0;
+    let scale = 1;
+    let glow = 0.55 + Math.sin(t * 3.1) * 0.06;
+    let lightI = 1.6 + Math.sin(t * 3.1) * 0.15;
+    let opacity = 0.82;
+
+    const a = lantern.anim;
+    if (a) {
+      const p = Math.min((now - a.start) / a.duration, 1);
+      const bell = Math.sin(p * Math.PI);
+      if (a.type === 'talk') {
+        scale = 1 + bell * 0.07;
+      } else if (a.type === 'happy') {
+        rotY += p * Math.PI * 2;
+        y += bell * tileSize * 0.25;
+        glow += bell * 0.9;
+        lightI += bell * 3;
+      } else if (a.type === 'sad') {
+        offsetX = Math.sin(p * Math.PI * 6) * (1 - p) * tileSize * 0.1;
+        glow -= bell * 0.4;
+        lightI -= bell * 1.2;
+      } else if (a.type === 'finale') {
+        rotY += p * Math.PI * 4;
+        y += bell * tileSize * 0.4;
+        scale = 1 + bell * 0.25;
+        glow += 1.2 * bell;
+        lightI += 4 * bell;
+      }
+      if (p >= 1) lantern.anim = null;
+    }
+
+    lantern.group.position.set(offsetX, y, -tileSize * 0.2);
+    lantern.group.rotation.y = rotY;
+    lantern.group.scale.setScalar(scale);
+    lantern.glassMat.emissiveIntensity = glow;
+    lantern.glassMat.opacity = opacity;
+    lantern.light.intensity = Math.max(0.2, lightI);
+  }
+
+  // ---------- Podiums des équipes ----------
+
+  function buildPodium(x) {
+    const group = new THREE.Group();
+    const base = new THREE.Mesh(
+      new THREE.CylinderGeometry(tileSize * 0.42, tileSize * 0.48, tileSize * 0.18, 8),
+      new THREE.MeshStandardMaterial({ color: 0xeee2c8, roughness: 0.8 })
+    );
+    base.position.y = tileSize * 0.09;
+    base.receiveShadow = true;
+    group.add(base);
+    const topMat = new THREE.MeshStandardMaterial({ color: 0x888888, emissive: 0x000000, roughness: 0.4 });
+    const top = new THREE.Mesh(new THREE.CylinderGeometry(tileSize * 0.36, tileSize * 0.36, tileSize * 0.04, 8), topMat);
+    top.position.y = tileSize * 0.2;
+    group.add(top);
+    const light = new THREE.PointLight(0xffffff, 0, tileSize * 2.5, 2);
+    light.position.y = tileSize * 0.6;
+    group.add(light);
+    group.position.set(x, 0, tileSize * 0.9);
+    group.visible = false;
+    scene.add(group);
+    return { group, topMat, light, color: new THREE.Color(0xffffff) };
+  }
+
+  function updatePodiums(now) {
+    const pulse = 0.75 + Math.sin(now / 250) * 0.25;
+    podiums.forEach((p, i) => {
+      const on = activeTeam === i;
+      p.topMat.emissive.copy(p.color).multiplyScalar(on ? pulse : 0.12);
+      p.light.intensity = on ? 1.4 * pulse : 0;
+    });
+  }
+
+  // ---------- Décor ----------
+
+  async function buildHall() {
+    const [floor, column, smallLantern] = await Promise.all([
       loadModel('arena', 'floor.glb'),
-      loadModel('graveyard', 'iron-fence.glb'),
-      loadModel('graveyard', 'iron-fence-border-column.glb'),
-      loadModel('graveyard', 'gravestone-cross.glb'),
-      loadModel('graveyard', 'gravestone-round.glb'),
-      loadModel('graveyard', 'lantern-candle.glb'),
-      loadModel('graveyard', 'pillar-small.glb'),
-      loadModel('arena', 'banner.glb'),
-      loadModel('arena', 'trophy.glb')
+      loadModel('arena', 'column.glb'),
+      loadModel('graveyard', 'lantern-candle.glb')
     ]);
-    const [floor, fence, fenceColumn, gravestoneCross, gravestoneRound, lantern, pillar, banner, trophy] =
-      models.map((m) => m.scene);
 
     const floorSize = boxSize(floor);
     tileSize = Math.max(floorSize.x, floorSize.z) || 2;
-    charTargetHeight = tileSize * 0.8;
 
+    // Tapis : tuiles rouge profond, avec une rangée sur deux légèrement plus claire
     const grid = 5;
     const half = (grid - 1) / 2;
     for (let x = 0; x < grid; x++) {
       for (let z = 0; z < grid; z++) {
-        const tile = cloneTinted(floor, 0x8a8a9a);
+        const tile = cloneTinted(floor, z % 2 ? 0x8e2b35 : 0x9f3540);
         tile.position.set((x - half) * tileSize, 0, (z - half) * tileSize);
         scene.add(tile);
       }
     }
 
     const edge = (half + 0.5) * tileSize;
+    const stone = 0xfff8ec;
+    const colH = tileSize * 1.7;
 
-    [-edge, edge].forEach((x) => {
-      for (let i = 0; i < grid; i++) {
-        const seg = cloneScaledToHeight(fence, null, tileSize * 0.5);
-        seg.position.set(x, 0, (i - half) * tileSize);
-        seg.rotation.y = Math.PI / 2;
-        scene.add(seg);
-      }
-    });
-    for (let i = 0; i < grid; i++) {
-      const seg = cloneScaledToHeight(fence, null, tileSize * 0.5);
-      seg.position.set((i - half) * tileSize, 0, -edge);
-      scene.add(seg);
-    }
-
-    [[-edge, -edge], [edge, -edge], [-edge, edge], [edge, edge]].forEach(([x, z]) => {
-      const col = cloneScaledToHeight(fenceColumn, 0x5c5c66, tileSize * 0.7);
-      col.position.set(x, 0, z);
-      scene.add(col);
-    });
-
-    [[-edge + tileSize * 0.35, edge - tileSize * 0.3, gravestoneCross],
-     [edge - tileSize * 0.35, edge - tileSize * 0.3, gravestoneRound]]
-      .forEach(([x, z, model]) => {
-        const g = cloneScaledToHeight(model, 0xd6d6d6, tileSize * 0.45);
-        g.rotation.y = Math.random() * 0.4 - 0.2;
-        g.position.set(x, 0, z);
-        scene.add(g);
+    // Arcades : colonnes au fond et sur les côtés, reliées par des arcs
+    const archMat = new THREE.MeshStandardMaterial({ color: stone, roughness: 0.8 });
+    function addArcade(points, rotY) {
+      points.forEach(([x, z]) => {
+        const col = cloneScaledToHeight(column, stone, colH);
+        col.scale.x *= 0.7;
+        col.scale.z *= 0.7;
+        col.position.set(x, 0, z);
+        scene.add(col);
       });
-
-    [[-edge + tileSize * 0.15, -edge + tileSize * 0.4], [edge - tileSize * 0.15, -edge + tileSize * 0.4]].forEach(([x, z]) => {
-      const lp = cloneScaledToHeight(lantern, 0xffd54f, tileSize * 0.5);
-      lp.position.set(x, 0, z);
-      scene.add(lp);
-    });
-
-    [[-edge + tileSize * 0.55, -edge + tileSize * 0.1], [edge - tileSize * 0.55, -edge + tileSize * 0.1]].forEach(([x, z]) => {
-      const p = cloneScaledToHeight(pillar, 0x6b6b78, tileSize * 0.9);
-      p.position.set(x, 0, z);
-      scene.add(p);
-    });
-
-    const bannerModel = cloneScaledToHeight(banner, 0x3d2a52, tileSize * 1.3);
-    bannerModel.position.set(0, 0, -edge + tileSize * 0.1);
-    scene.add(bannerModel);
-
-    const trophyModel = cloneScaledToHeight(trophy, 0xffd54f, tileSize * 0.35);
-    trophyModel.position.set(edge - tileSize * 0.25, 0, edge - tileSize * 0.25);
-    scene.add(trophyModel);
-  }
-
-  const ANIM_NAMES = ['idle', 'attack-melee-right', 'die'];
-
-  function makeRig(sourceEntry, { color, scaleMul = 1 } = {}) {
-    const model = cloneScaledToHeight(sourceEntry.scene, color, charTargetHeight * scaleMul);
-    const inner = new THREE.Group();
-    inner.add(model);
-    const group = new THREE.Group();
-    group.add(inner);
-    scene.add(group);
-
-    const mixer = new THREE.AnimationMixer(model);
-    const actions = {};
-    ANIM_NAMES.forEach((name) => {
-      const clip = sourceEntry.animations.find((c) => c.name === name);
-      if (clip) actions[name] = mixer.clipAction(clip);
-    });
-
-    const rig = {
-      group, inner, model, mixer, actions, currentAction: null,
-      baseX: 0, baseZ: 0, phase: Math.random() * Math.PI * 2, anim: null
-    };
-    playAction(rig, 'idle');
-    return rig;
-  }
-
-  function playAction(rig, name, { loop = true, clampWhenFinished = false } = {}) {
-    const action = rig.actions[name];
-    if (!action) return;
-    action.reset();
-    action.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, loop ? Infinity : 1);
-    action.clampWhenFinished = clampWhenFinished;
-    if (rig.currentAction && rig.currentAction !== action) {
-      action.crossFadeFrom(rig.currentAction, 0.15, false);
-    }
-    action.play();
-    rig.currentAction = action;
-  }
-
-  function resetRig(rig) {
-    rig.anim = null;
-    rig.group.rotation.z = 0;
-    rig.model.traverse((c) => { if (c.isMesh) c.material.opacity = 1; });
-    playAction(rig, 'idle');
-  }
-
-  function startAnim(rig, type, duration, extra = {}) {
-    if (!rig) return;
-    rig.anim = { type, start: performance.now(), duration, ...extra };
-  }
-
-  function updateRig(rig) {
-    if (!rig) return;
-    let offsetX = 0, offsetZ = 0, opacity = 1;
-
-    if (rig.anim) {
-      const p = Math.min((performance.now() - rig.anim.start) / rig.anim.duration, 1);
-      if (rig.anim.type === 'lunge') {
-        const k = p < 0.5 ? p / 0.5 : 1 - (p - 0.5) / 0.5;
-        offsetZ = k * rig.anim.dir * tileSize * 0.35;
-      } else if (rig.anim.type === 'shake') {
-        offsetX = Math.sin(p * Math.PI * 6) * (1 - p) * tileSize * 0.08;
-      } else if (rig.anim.type === 'defeat') {
-        opacity = 1 - p;
+      for (let i = 0; i < points.length - 1; i++) {
+        const [x1, z1] = points[i];
+        const [x2, z2] = points[i + 1];
+        const span = Math.hypot(x2 - x1, z2 - z1);
+        const arch = new THREE.Mesh(
+          new THREE.TorusGeometry(span / 2, tileSize * 0.09, 8, 24, Math.PI),
+          archMat
+        );
+        arch.position.set((x1 + x2) / 2, colH, (z1 + z2) / 2);
+        arch.rotation.y = rotY;
+        arch.castShadow = true;
+        scene.add(arch);
       }
-      if (p >= 1 && rig.anim.type !== 'defeat') rig.anim = null;
+    }
+    const backPts = [];
+    for (let i = 0; i <= 4; i++) backPts.push([-edge + (i * 2 * edge) / 4, -edge]);
+    addArcade(backPts, 0);
+
+    // Petites lanternes posées entre les colonnes du fond
+    for (let i = 0; i < 4; i++) {
+      const lp = cloneScaledToHeight(smallLantern, 0xffd54f, tileSize * 0.45);
+      lp.position.set(-edge + ((i + 0.5) * 2 * edge) / 4, 0, -edge + tileSize * 0.3);
+      scene.add(lp);
+      const glow = new THREE.PointLight(0xffc46b, 0.5, tileSize * 2, 2);
+      glow.position.set(lp.position.x, tileSize * 0.4, lp.position.z);
+      scene.add(glow);
     }
 
-    rig.group.position.set(rig.baseX + offsetX, 0, rig.baseZ + offsetZ);
-    if (opacity !== 1) rig.model.traverse((c) => { if (c.isMesh) c.material.opacity = opacity; });
+    // Ciel étoilé + croissant de lune derrière les arcades
+    const starGeo = new THREE.BufferGeometry();
+    const pts = [];
+    for (let i = 0; i < 220; i++) {
+      pts.push((Math.random() - 0.5) * tileSize * 16, tileSize * (1.8 + Math.random() * 4), -edge - tileSize * (2 + Math.random() * 3));
+    }
+    starGeo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+    scene.add(new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0xfff4d0, size: tileSize * 0.05 })));
+
+    // Croissant de lune : un disque clair en partie caché par un disque couleur du ciel
+    const moonR = tileSize * 0.5;
+    const moonZ = -edge - tileSize * 3;
+    const moon = new THREE.Mesh(new THREE.CircleGeometry(moonR, 40), new THREE.MeshBasicMaterial({ color: 0xfff1b0, fog: false }));
+    moon.position.set(-tileSize * 2.6, tileSize * 3.3, moonZ);
+    scene.add(moon);
+    const shade = new THREE.Mesh(new THREE.CircleGeometry(moonR * 0.85, 40), new THREE.MeshBasicMaterial({ color: 0x170d2c, fog: false }));
+    shade.position.set(moon.position.x + moonR * 0.4, moon.position.y + moonR * 0.15, moonZ + 0.01);
+    scene.add(shade);
+
+    podiums = [buildPodium(-tileSize * 1.6), buildPodium(tileSize * 1.6)];
   }
 
   function tick() {
     const now = performance.now();
-    const delta = lastTick ? Math.min((now - lastTick) / 1000, 0.1) : 0;
     lastTick = now;
-
-    if (heroRig) heroRig.mixer.update(delta);
-    if (enemyRig) enemyRig.mixer.update(delta);
-    updateRig(heroRig);
-    updateRig(enemyRig);
+    updateLantern(now);
+    updatePodiums(now);
     renderer.render(scene, camera);
   }
 
@@ -262,7 +353,6 @@ const Scene3D = (() => {
       if (!loader) return false;
       container = el;
       scene = new THREE.Scene();
-
       camera = new THREE.PerspectiveCamera(50, container.clientWidth / (container.clientHeight || 1), 0.1, 1000);
 
       renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
@@ -271,31 +361,26 @@ const Scene3D = (() => {
       renderer.shadowMap.enabled = true;
       container.appendChild(renderer.domElement);
 
-      scene.add(new THREE.HemisphereLight(0x8fa6ff, 0x1b1230, 0.9));
-      const moon = new THREE.DirectionalLight(0xaebeff, 1.0);
-      moon.castShadow = true;
-      moon.shadow.mapSize.set(1024, 1024);
-      scene.add(moon);
+      scene.add(new THREE.HemisphereLight(0xfff0d8, 0x2a1830, 0.75));
+      const sun = new THREE.DirectionalLight(0xffe2b0, 0.7);
+      sun.castShadow = true;
+      sun.shadow.mapSize.set(1024, 1024);
+      scene.add(sun);
 
       window.addEventListener('resize', onResize);
 
       try {
-        await buildArena();
-        camera.position.set(0, tileSize * 2.1, tileSize * 4.4);
-        camera.lookAt(0, tileSize * 0.4, 0);
-        scene.fog = new THREE.Fog(0x150c26, tileSize * 4, tileSize * 11);
+        await buildHall();
+        camera.position.set(0, tileSize * 1.7, tileSize * 4.4);
+        camera.lookAt(0, tileSize * 0.65, 0);
+        scene.fog = new THREE.Fog(0x1a1030, tileSize * 6, tileSize * 14);
 
-        moon.position.set(tileSize * 2, tileSize * 4.5, tileSize * 2.5);
-        const shadowExtent = tileSize * 2.5;
-        moon.shadow.camera.left = -shadowExtent;
-        moon.shadow.camera.right = shadowExtent;
-        moon.shadow.camera.top = shadowExtent;
-        moon.shadow.camera.bottom = -shadowExtent;
-        moon.shadow.camera.updateProjectionMatrix();
+        sun.position.set(tileSize * 2, tileSize * 4.5, tileSize * 2.5);
+        const ext = tileSize * 3;
+        Object.assign(sun.shadow.camera, { left: -ext, right: ext, top: ext, bottom: -ext });
+        sun.shadow.camera.updateProjectionMatrix();
 
-        const soldier = await loadModel('arena', 'character-soldier.glb');
-        heroRig = makeRig(soldier, { color: 0x4fd1c5 });
-        heroRig.group.rotation.y = Math.PI;
+        lantern = buildLantern(0x4fc3f7);
       } catch (err) {
         console.error('Scene3D: échec du chargement des modèles', err);
         return false;
@@ -308,41 +393,39 @@ const Scene3D = (() => {
 
     isReady: () => ready,
 
-    async setupBattle(enemyDef) {
+    // Mode solo : prépare la lanterne de la matière en cours.
+    setupBattle(def) {
       if (!ready) return;
-      const baseZ = tileSize * 1.3;
-
-      resetRig(heroRig);
-      heroRig.baseX = 0;
-      heroRig.baseZ = baseZ;
-
-      if (enemyRig) {
-        scene.remove(enemyRig.group);
-        enemyRig = null;
-      }
-      const { pack, file, color, scaleMul } = enemyDef.model;
-      const source = await loadModel(pack, file);
-      enemyRig = makeRig(source, { color, scaleMul });
-      enemyRig.baseX = 0;
-      enemyRig.baseZ = -baseZ;
+      this.setTeams(null);
+      setLanternColor((def.model && def.model.color) || 0x4fc3f7);
+      lantern.baseY = tileSize * 0.25 * ((def.model && def.model.scaleMul) || 1);
+      startAnim('talk', 400);
     },
 
-    attack(who) {
+    // Mode équipe : teams = [{ color }, { color }] ou null pour masquer les podiums.
+    setTeams(teams) {
       if (!ready) return;
-      const attacker = who === 'hero' ? heroRig : enemyRig;
-      const defender = who === 'hero' ? enemyRig : heroRig;
-      startAnim(attacker, 'lunge', 350, { dir: who === 'hero' ? -1 : 1 });
-      playAction(attacker, 'attack-melee-right', { loop: false });
-      setTimeout(() => startAnim(defender, 'shake', 300), 180);
-      setTimeout(() => playAction(attacker, 'idle'), 550);
+      podiums.forEach((p, i) => {
+        p.group.visible = !!teams;
+        if (teams) p.color.set(teams[i].color);
+      });
+      activeTeam = null;
     },
 
-    defeat(who) {
+    setActiveTeam(i) { activeTeam = i; },
+    setColor(color) { if (ready) setLanternColor(color); },
+
+    // 'talk' (nouvelle question), 'happy' (bonne réponse), 'sad' (mauvaise), 'finale' (fin de partie)
+    react(type) {
       if (!ready) return;
-      const rig = who === 'hero' ? heroRig : enemyRig;
-      startAnim(rig, 'defeat', 900, { dir: who === 'hero' ? 1 : -1 });
-      playAction(rig, 'die', { loop: false, clampWhenFinished: true });
+      const durations = { talk: 400, happy: 900, sad: 600, finale: 1800 };
+      startAnim(type, durations[type] || 500);
     },
+
+    // Compatibilité avec le mode solo (game.js) :
+    // le "héros attaque" = bonne réponse, "l'ennemi attaque" = mauvaise réponse.
+    attack(who) { this.react(who === 'hero' ? 'happy' : 'sad'); },
+    defeat(who) { if (who === 'enemy') this.react('finale'); },
 
     show() { if (container) container.style.display = 'block'; onResize(); },
     hide() { if (container) container.style.display = 'none'; }
