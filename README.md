@@ -33,13 +33,19 @@ On ne perd jamais de points. Chaque équipe a un **joker 50/50** pour tout le ma
 
 ## Clavier
 
-`1`–`4` répondre A à D · `Entrée` suivant · `T` +10 secondes · `I` indice · `J` joker 50/50 · `A` / `L` buzzer équipe 1 / équipe 2 · `F` plein écran · `Échap` pause
+`1`–`4` répondre A à D · `Entrée` suivant · `T` +10 secondes · `I` indice · `J` joker 50/50 · `A` / `L` buzzer équipe 1 / équipe 2 · `S` passer la question · `Z` annuler · `F` plein écran · `P` ou `Échap` pause
+
+**Annuler** (`Z`) revient en arrière sur la question en cours : mauvais clic, mauvais buzz, joker… **Passer** (`S`) affiche la réponse sans donner de points, par exemple si personne ne buzze.
+
+En plein écran, utilise plutôt `P` pour la pause : `Échap` fait d'abord quitter le plein écran.
+
+Si la page est rechargée ou si tu quittes le match, il est gardé : **Reprendre ce match** apparaît en haut du menu.
 
 Les petits boutons **+ / −** sur les cartes d'équipe (au survol) servent à corriger un score à la main.
 
 ## Vue animateur (2e écran)
 
-Bouton **📺 Vue animateur** dans le menu ou la pause. Elle s'ouvre dans une nouvelle fenêtre : mets la fenêtre principale du jeu sur le vidéoprojecteur et garde la vue animateur sur l'écran du portable. Elle montre la bonne réponse, les indices à venir et l'explication avant tout le monde, et permet de piloter le jeu (réponses, indices, joker, buzzer, suivant, pause).
+Bouton **📺 Vue animateur** dans le menu ou la pause. Elle s'ouvre dans une nouvelle fenêtre : mets la fenêtre principale du jeu sur le vidéoprojecteur et garde la vue animateur sur l'écran du portable. Elle montre la bonne réponse, les indices à venir et l'explication avant tout le monde, et permet de piloter le jeu (réponses, indices, joker, buzzer, suivant, passer, annuler, scores, pause, revanche).
 
 ## Ajouter des questions
 

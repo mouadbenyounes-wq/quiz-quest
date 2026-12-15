@@ -22,6 +22,12 @@
     return s.timeLeft != null ? ` · ⏱ ${s.timeLeft}s` : '';
   }
 
+  function scoreButtons(off) {
+    return s.teams.map((t, i) => `<span class="adjust">${esc(t.name)}
+      <button data-a="adjust-score" data-team="${i}" data-delta="-1" ${off} aria-label="Retirer un point">−1</button>
+      <button data-a="adjust-score" data-team="${i}" data-delta="1" ${off} aria-label="Ajouter un point">+1</button></span>`).join('');
+  }
+
   function render() {
     if (!s || s.screen === 'menu' || s.screen === 'editor' || !s.teams) {
       root.innerHTML = `<div class="waiting"><h1>📺 Vue animateur</h1>
@@ -48,19 +54,22 @@
 
     if (s.screen === 'roundintro') {
       root.innerHTML = head + `<div class="card"><p>${esc(s.round.rules)}</p></div>
-        <div class="controls"><button class="primary" data-a="next">C'est parti ! (Entrée)</button>
+        <div class="controls"><button class="primary" data-a="next" ${s.paused ? 'disabled' : ''}>C'est parti ! (Entrée)</button>
         <button data-a="toggle-pause">${s.paused ? 'Reprendre' : 'Pause'}</button></div>`;
       return;
     }
 
     if (s.screen === 'result') {
       root.innerHTML = head + `<div class="card"><h1>Match terminé !</h1>
-        <p>${s.lit >= s.goal ? 'Toute la salle est illuminée : tout le monde a gagné !' : `${s.lit} lanternes allumées sur ${s.goal}.`}</p></div>`;
+        <p>${s.lit >= s.goal ? 'Toute la salle est illuminée : tout le monde a gagné !' : `Lanternes allumées : ${s.lit} sur ${s.goal}.`}</p></div>
+        <div class="controls">${scoreButtons('')}
+        <button class="primary" data-a="start-match">Revanche</button><button data-a="to-menu">Menu</button></div>`;
       return;
     }
 
     const q = s.question;
-    const answering = s.phase === 'answer' || s.phase === 'steal';
+    const answering = !s.paused && (s.phase === 'answer' || s.phase === 'steal');
+    const off = s.paused ? 'disabled' : '';
     const clues = q.clues ? `<ol class="clues">${q.clues.map((c, i) => `<li class="${i < s.cluesShown ? '' : 'hidden'}">${esc(c)}${i < s.cluesShown ? '' : ' (pas encore affiché)'}</li>`).join('')}</ol>` : '';
     const choices = q.choices.map((c, i) => {
       const off = s.disabled.includes(i) || s.hidden.includes(i);
@@ -77,15 +86,17 @@
         ${q.explain ? `<p class="explain">💡 ${esc(q.explain)}</p>` : ''}
       </div>
       <div class="controls">
-        ${s.phase === 'buzz' ? s.teams.map((t, i) => `<button class="primary" data-a="buzz" data-team="${i}">🔔 ${esc(t.name)} a buzzé</button>`).join('') : ''}
-        ${q.clues ? `<button data-a="clue" ${s.phase === 'answer' && s.cluesShown < q.clues.length ? '' : 'disabled'}>Indice suivant <kbd>I</kbd></button>` : ''}
-        <button data-a="joker" ${answering && q.choices.length === 4 && s.teams[s.answering].joker ? '' : 'disabled'}>Joker 50/50 <kbd>J</kbd></button>
+        ${s.phase === 'buzz' ? s.teams.map((t, i) => `<button class="primary" data-a="buzz" data-team="${i}" ${off}>🔔 ${esc(t.name)} a buzzé</button>`).join('') : ''}
+        ${q.clues ? `<button data-a="clue" ${answering && s.phase === 'answer' && s.cluesShown < q.clues.length ? '' : 'disabled'}>Indice suivant <kbd>I</kbd></button>` : ''}
+        <button data-a="joker" ${!s.paused && s.canJoker ? '' : 'disabled'}>Joker 50/50 <kbd>J</kbd></button>
         <button data-a="add-time" ${answering && s.timeLeft != null ? '' : 'disabled'}>+10 s <kbd>T</kbd></button>
-        <button class="primary" data-a="next" ${s.phase === 'reveal' || s.phase === 'missed' || s.timedOut ? '' : 'disabled'}>${s.phase === 'missed' ? `Donner la main à ${esc(s.teams[1 - s.answering].name)}` : 'Suivant'} <kbd>Entrée</kbd></button>
+        <button class="primary" data-a="next" ${!s.paused && (s.phase === 'reveal' || s.phase === 'missed' || s.timedOut) ? '' : 'disabled'}>${s.phase === 'missed' ? `Donner la main à ${esc(s.teams[1 - s.answering].name)}` : 'Suivant'} <kbd>Entrée</kbd></button>
         <button data-a="toggle-pause">${s.paused ? 'Reprendre' : 'Pause'}</button>
-        ${s.teams.map((t, i) => `<button data-a="adjust-score" data-team="${i}" data-delta="1">+1 ${esc(t.name)}</button>`).join('')}
+        <button data-a="skip" ${s.paused || s.phase === 'reveal' ? 'disabled' : ''}>Passer la question <kbd>S</kbd></button>
+        <button data-a="undo" ${s.paused || !s.canUndo ? 'disabled' : ''}>↩ Annuler <kbd>Z</kbd></button>
+        ${scoreButtons(off)}
       </div>
-      <p class="muted">Clic sur une réponse = l'équipe qui a la main répond. Clavier : <kbd>1</kbd>-<kbd>4</kbd> (A-D) <kbd>Entrée</kbd> <kbd>T</kbd> +10 s <kbd>I</kbd> <kbd>J</kbd> <kbd>A</kbd>/<kbd>L</kbd> buzzer.</p>`;
+      <p class="muted">Clic sur une réponse = l'équipe qui a la main répond. Clavier : <kbd>1</kbd>-<kbd>4</kbd> (A-D) <kbd>Entrée</kbd> <kbd>T</kbd> +10 s <kbd>I</kbd> <kbd>J</kbd> <kbd>A</kbd>/<kbd>L</kbd> buzzer <kbd>P</kbd> pause.</p>`;
   }
 
   root.addEventListener('click', (e) => {
@@ -95,7 +106,7 @@
   });
 
   document.addEventListener('keydown', (e) => {
-    if (!s || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (!s || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
     const k = e.key.toLowerCase();
     const n = ['1', '2', '3', '4'].indexOf(k);
     if (n !== -1) send('answer', { index: n });
@@ -105,7 +116,9 @@
     else if (k === 'j') send('joker');
     else if (k === 'a') send('buzz', { team: 0 });
     else if (k === 'l') send('buzz', { team: 1 });
-    else if (k === 'escape') send('toggle-pause');
+    else if (k === 's') send('skip');
+    else if (k === 'z') send('undo');
+    else if (k === 'p' || k === 'escape') send('toggle-pause');
   });
 
   channel.onmessage = (e) => {

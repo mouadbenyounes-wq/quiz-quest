@@ -10,6 +10,8 @@
 
 const SETUP_KEY = 'quizquest_setup_v2';
 const CUSTOM_KEY = 'quizquest_custom_v1';
+const MATCH_KEY = 'quizquest_match_v1';   // match en cours, pour le reprendre après un rechargement
+const SEEN_KEY = 'quizquest_seen_v1';     // questions déjà posées, pour varier d'un match à l'autre
 
 const LEVELS = { petits: 'Petits (7-10 ans)', grands: 'Grands (11-15 ans)', mix: 'Mélange' };
 
@@ -77,8 +79,45 @@ function saveSetup() {
   localStorage.setItem(SETUP_KEY, JSON.stringify(state.setup));
 }
 
+// Une question mal formée (fichier modifié à la main…) planterait le match : on la refuse.
+function validQuestion(q, key) {
+  const text = (v) => typeof v === 'string' && v.trim() !== '';
+  if (!q || typeof q !== 'object') return false;
+  if (q.explain != null && typeof q.explain !== 'string') return false;
+  const type = BANK_INFO[key].type;
+  if (type === 'vf') return text(q.question) && typeof q.answer === 'boolean';
+  const choicesOk = Array.isArray(q.choices) && q.choices.length === 4 && q.choices.every(text) && [0, 1, 2, 3].includes(q.answer);
+  if (type === 'qsj') return choicesOk && Array.isArray(q.clues) && q.clues.length === 3 && q.clues.every(text);
+  return choicesOk && text(q.question);
+}
+
 function loadCustom() {
-  try { return JSON.parse(localStorage.getItem(CUSTOM_KEY)) || {}; } catch (e) { return {}; }
+  const custom = {};
+  try {
+    const saved = JSON.parse(localStorage.getItem(CUSTOM_KEY)) || {};
+    Object.keys(BANK_INFO).forEach((k) => {
+      if (Array.isArray(saved[k])) custom[k] = saved[k].filter((q) => validQuestion(q, k));
+    });
+  } catch (e) { /* questions illisibles : on les ignore */ }
+  return custom;
+}
+
+function loadSeen() {
+  try { return new Set(JSON.parse(localStorage.getItem(SEEN_KEY))); } catch (e) { return new Set(); }
+}
+
+function loadSavedMatch() {
+  try {
+    const s = JSON.parse(localStorage.getItem(MATCH_KEY));
+    return s && s.match && s.match.rounds.every((k) => ROUNDS[k]) ? s : null;
+  } catch (e) { return null; }
+}
+
+function saveMatch() {
+  localStorage.setItem(MATCH_KEY, JSON.stringify({
+    screen: state.screen, timeLeft: state.timeLeft, timerMax: state.timerMax,
+    match: { ...state.match, used: [...state.match.used] }
+  }));
 }
 
 function saveCustom() {
@@ -89,11 +128,13 @@ const state = {
   screen: 'menu',     // 'menu' | 'editor' | 'roundintro' | 'match' | 'result'
   setup: loadSetup(),
   custom: loadCustom(),
+  seen: loadSeen(),
   match: null,
   timeLeft: null,
   timerMax: null,     // durée de référence de la barre du chrono (augmente avec +10 s)
   timerHandle: null,
   paused: false,
+  confirmQuit: false,
   editorBank: 'petits',
   editorMsg: null,
   focusAfterRender: null
@@ -111,28 +152,45 @@ function normalize(raw, key) {
     return { question: raw.question, choices: ['Vrai', 'Faux'], answer: raw.answer ? 0 : 1, explain: raw.explain };
   }
   if (type === 'qsj') {
-    return { question: 'Qui suis-je ?', clues: raw.clues, choices: raw.choices, answer: raw.answer, explain: raw.explain };
+    return { question: 'Qui suis-je ?', clues: raw.clues, ...shuffled(raw), explain: raw.explain };
   }
-  return { question: raw.question, choices: raw.choices, answer: raw.answer, explain: raw.explain };
+  return { question: raw.question, ...shuffled(raw), explain: raw.explain };
+}
+
+// Mélange les réponses pour que la bonne ne soit pas toujours à la même place.
+function shuffled(raw) {
+  const order = raw.choices.map((_, i) => i);
+  for (let i = order.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [order[i], order[j]] = [order[j], order[i]];
+  }
+  return { choices: order.map((i) => raw.choices[i]), answer: order.indexOf(raw.answer) };
 }
 
 function pickQuestion(key) {
   const m = state.match;
   const bank = getBank(key);
-  let pool = bank.map((_, i) => i).filter((i) => !m.used.has(key + ':' + i));
+  const id = (q) => key + ':' + (q.question || q.clues[0]);
+  let pool = bank.filter((q) => !state.seen.has(id(q)) && !m.used.has(id(q)));
   if (!pool.length) {
-    bank.forEach((_, i) => m.used.delete(key + ':' + i));
-    pool = bank.map((_, i) => i);
+    // Tout a déjà été posé : on recommence, en évitant les questions de ce match.
+    bank.forEach((q) => state.seen.delete(id(q)));
+    pool = bank.filter((q) => !m.used.has(id(q)));
+    if (!pool.length) pool = bank;
   }
-  const i = pool[Math.floor(Math.random() * pool.length)];
-  m.used.add(key + ':' + i);
-  return normalize(bank[i], key);
+  const q = pool[Math.floor(Math.random() * pool.length)];
+  m.used.add(id(q));
+  state.seen.add(id(q));
+  localStorage.setItem(SEEN_KEY, JSON.stringify([...state.seen]));
+  return normalize(q, key);
 }
 
+// « Mélange » : le niveau change toutes les deux questions, pour que les deux
+// équipes aient toujours autant de questions faciles et difficiles.
 function defaultLevel() {
-  const l = state.setup.level;
-  if (l !== 'mix') return l;
-  return Math.random() < 0.5 ? 'petits' : 'grands';
+  const m = state.match;
+  if (m.level !== 'mix') return m.level;
+  return (Math.floor(m.q / 2) + m.r + m.mixStart) % 2 ? 'grands' : 'petits';
 }
 
 function bankFor(round, players) {
@@ -166,6 +224,8 @@ function startMatch() {
     disabled: [], hidden: [], cluesShown: 1,
     question: null, message: null, lastSelected: null,
     used: new Set(),
+    undo: [],
+    perTeam: s.perTeam, level: s.level, mixStart: Math.random() < 0.5 ? 0 : 1,
     lit: 0,
     goal: Math.max(6, Math.min(16, Math.round(total * CONFIG.HALL_LANTERNS_RATIO)))
   };
@@ -211,6 +271,7 @@ function startQuestion() {
   m.cluesShown = 1;
   m.lastSelected = null;
   m.timedOut = false;
+  m.undo = [];
 
   if (round.kind === 'buzzer') {
     m.players = m.teams.map(takePlayer);
@@ -238,9 +299,63 @@ function startQuestion() {
   else { stopTimer(); state.timeLeft = null; render(); }
 }
 
+// ---------- Annuler ----------
+
+const UNDO_FIELDS = ['teams', 'phase', 'answering', 'disabled', 'hidden', 'cluesShown', 'message', 'lastSelected', 'timedOut', 'lit'];
+
+// À appeler juste avant chaque action de l'animateur, pour pouvoir revenir en arrière.
+function remember() {
+  const m = state.match;
+  const snap = { timeLeft: state.timeLeft, timerMax: state.timerMax };
+  UNDO_FIELDS.forEach((k) => { snap[k] = m[k]; });
+  m.undo.push(JSON.stringify(snap));
+}
+
+function undo() {
+  const m = state.match;
+  if (state.screen !== 'match' || state.paused || !m.undo.length) return;
+  const snap = JSON.parse(m.undo.pop());
+  // Même tour de réponse (joker, score…) : le chrono continue là où il en est.
+  const sameTurn = snap.phase === m.phase && snap.answering === m.answering && !m.timedOut;
+  stopTimer();
+  UNDO_FIELDS.forEach((k) => { m[k] = snap[k]; });
+  if (!sameTurn) { state.timeLeft = snap.timeLeft; state.timerMax = snap.timerMax; }
+  syncScene();
+  render();
+  runTimer();
+}
+
+// Remet la scène 3D en accord avec l'état du match.
+function syncScene() {
+  const m = state.match;
+  if (!Scene3D.isReady()) return;
+  Scene3D.setHallLanterns(m.goal, m.lit);
+  Scene3D.setActiveTeam(state.screen === 'match' && (m.phase === 'answer' || m.phase === 'steal') ? m.answering : null);
+}
+
+// Reprend un match interrompu (page rechargée, retour au menu) ; il revient en pause.
+function resumeMatch() {
+  const saved = loadSavedMatch();
+  if (!saved) return;
+  state.match = { ...saved.match, used: new Set(saved.match.used) };
+  state.screen = saved.screen;
+  state.timeLeft = saved.timeLeft;
+  state.timerMax = saved.timerMax;
+  state.paused = true;
+  if (Scene3D.isReady()) {
+    Scene3D.setTeams(state.match.teams);
+    Scene3D.setColor(currentRound().color);
+    syncScene();
+  }
+  render();
+}
+
+// ---------- Réponses ----------
+
 function buzz(teamIndex) {
   const m = state.match;
   if (state.screen !== 'match' || state.paused || m.phase !== 'buzz') return;
+  remember();
   m.answering = teamIndex;
   m.phase = 'answer';
   const p = m.players[teamIndex];
@@ -255,7 +370,9 @@ function answer(index) {
   if (state.screen !== 'match' || state.paused) return;
   if (m.phase !== 'answer' && m.phase !== 'steal') return;
   if (m.disabled.includes(index) || m.hidden.includes(index)) return;
+  remember();
   stopTimer();
+  const wasTimedOut = m.timedOut;
   m.timedOut = false;
 
   const round = currentRound();
@@ -280,13 +397,19 @@ function answer(index) {
     return;
   }
 
-  SoundEngine.wrong();
+  if (!wasTimedOut || index >= 0) SoundEngine.wrong(); // déjà joué quand le chrono est arrivé à zéro
   if (Scene3D.isReady()) Scene3D.react('sad');
   const timeout = index < 0;
 
   if (m.phase === 'answer' && round.steal(m) > 0) {
     // On attend l'animateur (Suivant / Entrée) avant de donner la main à l'autre équipe.
     if (!timeout) m.disabled.push(index);
+    if (!wrongLeft().length) {
+      // Joker puis erreur : il ne reste que la bonne réponse, ce serait un point cadeau.
+      m.message = { type: 'learn', text: 'Après le joker, il ne restait que la bonne réponse : pas de rattrapage cette fois !' };
+      reveal();
+      return;
+    }
     m.phase = 'missed';
     m.lastSelected = null;
     state.timeLeft = null;
@@ -301,8 +424,19 @@ function answer(index) {
   reveal();
 }
 
+// L'animateur passe la question (personne ne buzze, question déjà connue…).
+function skipQuestion() {
+  const m = state.match;
+  if (state.screen !== 'match' || state.paused || m.phase === 'reveal') return;
+  remember();
+  m.lastSelected = null;
+  m.message = { type: 'learn', text: 'On passe : voici la réponse !' };
+  reveal();
+}
+
 function startSteal() {
   const m = state.match;
+  remember();
   const round = currentRound();
   m.phase = 'steal';
   m.answering = 1 - m.answering;
@@ -315,13 +449,13 @@ function startSteal() {
 }
 
 // Chrono à zéro : rien ne se passe tout seul, l'animateur choisit
-// Suivant (on applique la fin du temps) ou +10 s (l'équipe continue).
+// Continuer (on applique la fin du temps) ou +10 s (l'équipe continue).
 function onTimeUp() {
   const m = state.match;
   stopTimer();
   state.timeLeft = 0;
   m.timedOut = true;
-  m.message = { type: 'ko', text: '⏱ Temps écoulé ! +10 s pour laisser un peu de temps, ou Suivant pour continuer.' };
+  m.message = { type: 'ko', text: '⏱ Temps écoulé ! +10 s pour laisser un peu de temps, ou Continuer.' };
   SoundEngine.wrong();
   render();
 }
@@ -356,13 +490,14 @@ function reveal() {
 
 function next() {
   const m = state.match;
+  if (state.paused) return;
   if (state.screen === 'roundintro') { startQuestion(); return; }
   if (state.screen !== 'match') return;
   if (m.timedOut) { answer(-1); return; }
   if (m.phase === 'missed') { startSteal(); return; }
   if (m.phase !== 'reveal') return;
   m.q++;
-  if (m.q >= currentRound().count(state.setup)) {
+  if (m.q >= currentRound().count(state.match)) {
     m.q = 0;
     m.r++;
     if (m.r >= m.rounds.length) { showResult(); return; }
@@ -374,6 +509,7 @@ function next() {
 
 function showResult() {
   state.screen = 'result';
+  localStorage.removeItem(MATCH_KEY);
   SoundEngine.victory();
   if (Scene3D.isReady()) {
     Scene3D.setActiveTeam(null);
@@ -386,23 +522,35 @@ function nextClue() {
   const m = state.match;
   if (state.screen !== 'match' || state.paused || !m.question.clues || m.phase !== 'answer') return;
   if (m.cluesShown >= m.question.clues.length) return;
+  remember();
   m.cluesShown++;
   if (Scene3D.isReady()) Scene3D.react('talk');
   render();
 }
 
+// Mauvaises réponses encore cliquables.
+function wrongLeft() {
+  const m = state.match;
+  return m.question.choices.map((_, i) => i)
+    .filter((i) => i !== m.question.answer && !m.disabled.includes(i) && !m.hidden.includes(i));
+}
+
+// Le joker n'est proposé que s'il sert à quelque chose (au moins deux mauvaises réponses restantes).
+function canJoker() {
+  const m = state.match;
+  return state.screen === 'match' && (m.phase === 'answer' || m.phase === 'steal')
+    && m.teams[m.answering].joker && wrongLeft().length >= 2;
+}
+
 function useJoker(teamIndex) {
   const m = state.match;
-  if (state.screen !== 'match' || state.paused) return;
-  if (m.phase !== 'answer' && m.phase !== 'steal') return;
-  if (teamIndex == null) teamIndex = m.answering;
-  const team = m.teams[teamIndex];
-  if (teamIndex !== m.answering || !team.joker || m.question.choices.length < 4) return;
+  if (state.paused || !canJoker()) return;
+  if (teamIndex != null && teamIndex !== m.answering) return;
+  remember();
+  const team = m.teams[m.answering];
   // Retire deux mauvaises réponses (ou une seule si l'autre équipe en a déjà éliminé une).
-  const wrong = m.question.choices.map((_, i) => i)
-    .filter((i) => i !== m.question.answer && !m.disabled.includes(i))
-    .sort(() => Math.random() - 0.5);
-  m.hidden = wrong.slice(0, Math.min(2, wrong.length - 1));
+  const wrong = wrongLeft().sort(() => Math.random() - 0.5);
+  m.hidden = m.hidden.concat(wrong.slice(0, Math.min(2, wrong.length - 1)));
   team.joker = false;
   m.message = { type: 'info', text: `${team.name} utilise son joker 50/50 !` };
   SoundEngine.lantern();
@@ -410,6 +558,8 @@ function useJoker(teamIndex) {
 }
 
 function adjustScore(teamIndex, delta) {
+  if (state.screen !== 'match' && state.screen !== 'result') return;
+  if (state.screen === 'match') remember();
   const t = state.match.teams[teamIndex];
   t.score = Math.max(0, t.score + delta);
   render();
@@ -462,6 +612,7 @@ function isPlaying() {
 function togglePause() {
   if (!isPlaying()) return;
   state.paused = !state.paused;
+  state.confirmQuit = false;
   if (state.paused) stopTimer();
   render();
   if (!state.paused) runTimer();
@@ -469,7 +620,9 @@ function togglePause() {
 
 function quitToMenu() {
   stopTimer();
+  if (isPlaying()) saveMatch(); // on pourra le reprendre depuis le menu
   state.paused = false;
+  state.confirmQuit = false;
   state.screen = 'menu';
   if (Scene3D.isReady()) Scene3D.setTeams(null);
   render();
@@ -480,10 +633,13 @@ function quitToMenu() {
 function escapeHtml(str) {
   const div = document.createElement('div');
   div.textContent = str == null ? '' : String(str);
-  return div.innerHTML;
+  return div.innerHTML.replace(/"/g, '&quot;');
 }
 
+let lastView = null;
+
 function render() {
+  if (isPlaying()) saveMatch();
   if (Scene3D.isAvailable() && Scene3D.isReady()) {
     if (state.screen === 'menu' || state.screen === 'editor') Scene3D.hide();
     else Scene3D.show();
@@ -493,6 +649,10 @@ function render() {
     menu: renderMenu, editor: renderEditor, roundintro: renderRoundIntro,
     match: renderMatch, result: renderResult
   };
+  // Même question qu'avant : on ne rejoue pas l'animation d'apparition (sinon la bulle clignote).
+  const view = isPlaying() ? [state.screen, state.match.r, state.match.q].join() : state.screen;
+  app.classList.toggle('same-view', view === lastView);
+  lastView = view;
   app.innerHTML = views[state.screen]() + (isPlaying() ? renderPause() : '');
   if (state.focusAfterRender) {
     const el = document.querySelector(state.focusAfterRender);
@@ -509,6 +669,7 @@ function renderMenu() {
   const s = state.setup;
   const total = ['classique', ...OPTIONAL_ROUNDS.filter((k) => s.rounds[k])]
     .reduce((n, k) => n + ROUNDS[k].count(s), 0);
+  const saved = loadSavedMatch();
 
   const teamsHtml = s.teams.map((t, ti) => `
     <div class="team-setup" style="--team-color:${CONFIG.TEAM_COLORS[ti]}">
@@ -535,6 +696,10 @@ function renderMenu() {
     </div>
 
     <div class="menu-panel">
+      ${saved ? `<div class="resume-box">
+        <span>Match en cours : <b>${saved.match.teams.map((t) => `${escapeHtml(t.name)} ${t.score}`).join(' – ')}</b></span>
+        <button class="menu-tool-btn" data-action="resume-match">▶️ Reprendre ce match</button>
+      </div>` : ''}
       <p class="field-label">Les équipes <span class="hint">(les prénoms sont facultatifs)</span></p>
       <div class="team-setup-row">${teamsHtml}</div>
 
@@ -580,7 +745,7 @@ function renderMenu() {
       <p class="menu-rules">
         On ne perd jamais de points. Chaque bonne réponse allume une lanterne de la salle :
         si toute la salle est illuminée à la fin, tout le monde a gagné !<br>
-        Clavier : 1-4 répondre A-D · Entrée suivant · T +10 s · I indice · J joker 50/50 · ${CONFIG.BUZZER_KEYS.map((k) => k.toUpperCase()).join('/')} buzzer · F plein écran · Échap pause
+        Clavier : 1-4 répondre A-D · Entrée suivant · T +10 s · I indice · J joker 50/50 · S passer la question · Z annuler · ${CONFIG.BUZZER_KEYS.map((k) => k.toUpperCase()).join('/')} buzzer · F plein écran · P ou Échap pause
       </p>
     </div>
   </div>`;
@@ -613,7 +778,7 @@ function renderTeamCard(t, i) {
   const active = !revealed && m.phase !== 'missed' && m.answering === i;
   const buzzing = m.phase === 'buzz';
   const player = m.players[i];
-  const canJoker = active && t.joker && m.question.choices.length === 4 && (m.phase === 'answer' || m.phase === 'steal');
+  const jokerReady = active && canJoker();
   return `
   <div class="team-card ${active ? 'active' : ''} ${buzzing ? 'buzzable' : ''}" style="--team-color:${t.color}"
     ${buzzing ? `data-action="buzz" data-team="${i}"` : ''}>
@@ -623,7 +788,7 @@ function renderTeamCard(t, i) {
     ${buzzing ? `<div class="team-card-turn">🔔 Touche ${CONFIG.BUZZER_KEYS[i].toUpperCase()}</div>` : ''}
     ${active ? `<div class="team-card-turn">${m.phase === 'steal' ? "À vous d'essayer !" : 'À vous !'}</div>` : ''}
     <div class="team-card-tools">
-      ${canJoker ? `<button class="joker-btn" data-action="joker" data-team="${i}">🃏 50/50</button>` : `<span class="joker-state">${t.joker ? '🃏 joker' : ''}</span>`}
+      ${jokerReady ? `<button class="joker-btn" data-action="joker" data-team="${i}">🃏 50/50</button>` : `<span class="joker-state">${t.joker ? '🃏 joker' : ''}</span>`}
       <span class="team-card-adjust">
         <button data-action="adjust-score" data-team="${i}" data-delta="-1" aria-label="Retirer un point">−</button>
         <button data-action="adjust-score" data-team="${i}" data-delta="1" aria-label="Ajouter un point">+</button>
@@ -637,7 +802,7 @@ function renderMatch() {
   const round = currentRound();
   const q = m.question;
   const revealed = m.phase === 'reveal';
-  const roundCount = round.count(state.setup);
+  const roundCount = round.count(state.match);
   const last = m.q + 1 >= roundCount && m.r + 1 >= m.rounds.length;
 
   let bubble = `<div class="speech-bubble team-question">${escapeHtml(q.question)}</div>`;
@@ -678,6 +843,11 @@ function renderMatch() {
   if (revealed) nextBtn = last ? 'Voir les résultats 🏆' : 'Question suivante ▶';
   else if (m.phase === 'missed') nextBtn = `Donner la main à ${escapeHtml(m.teams[1 - m.answering].name)} ▶`;
   else if (m.timedOut) nextBtn = 'Continuer ▶';
+  const actions = [
+    m.undo.length && (revealed || m.phase === 'missed') ? '<button class="btn-secondary team-undo" data-action="undo" title="Revenir en arrière (touche Z)">↩ Annuler</button>' : '',
+    nextBtn ? `<button class="btn-primary team-next" data-action="next">${nextBtn}</button>` : '',
+    m.phase === 'buzz' ? '<button class="btn-secondary team-undo" data-action="skip" title="Touche S">Personne ne buzze ? Voir la réponse</button>' : ''
+  ].join('');
 
   const explain = revealed
     ? `<div class="team-explain">✅ Réponse : <strong>${escapeHtml(q.choices[q.answer])}</strong>${q.explain ? `<br><span>${escapeHtml(q.explain)}</span>` : ''}</div>`
@@ -701,7 +871,7 @@ function renderMatch() {
       ${explain}
       ${timerHtml}
       <div class="choices-grid ${q.choices.length === 2 ? 'two-choices' : ''}">${choicesHtml}</div>
-      ${nextBtn ? `<button class="btn-primary team-next" data-action="next">${nextBtn}</button>` : ''}
+      ${actions ? `<div class="team-actions">${actions}</div>` : ''}
     </div>
   </div>`;
 }
@@ -714,7 +884,7 @@ function renderResult() {
   const allLit = m.lit >= m.goal;
   return `
   <div class="screen end-screen victory-screen team-result">
-    <h2>${tie ? '🤝 Égalité parfaite !' : `🏆 ${escapeHtml(winner.name)} gagne !`}</h2>
+    <h2>${tie ? '🤝 Égalité parfaite !' : `🏆 Victoire : ${escapeHtml(winner.name)} !`}</h2>
     <div class="team-result-scores">
       ${[a, b].map((t) => `
         <div class="team-card" style="--team-color:${t.color}">
@@ -726,7 +896,7 @@ function renderResult() {
     <div class="collective ${allLit ? 'win' : ''}">
       ${allLit
         ? `🏮 Toute la salle est illuminée (${m.lit}/${m.goal}) : tout le monde a gagné, ensemble !`
-        : `🏮 ${m.lit} lanternes allumées sur ${m.goal}. Encore un petit effort la prochaine fois pour illuminer toute la salle !`}
+        : `🏮 ${m.lit} lanterne${m.lit > 1 ? 's' : ''} allumée${m.lit > 1 ? 's' : ''} sur ${m.goal}. Encore un petit effort la prochaine fois pour illuminer toute la salle !`}
     </div>
     <p class="team-result-msg">MachaAllah, bravo à tous les participants ! Chacun a appris quelque chose aujourd'hui 🌙</p>
     <div class="btn-row">
@@ -752,7 +922,10 @@ function renderPause() {
         </div>
         <button class="btn-secondary" data-action="toggle-sound">${SoundEngine.isMuted() ? '🔇 Son coupé' : '🔊 Son activé'}</button>
         <button class="btn-secondary" data-action="open-presenter">📺 Vue animateur</button>
-        <button class="btn-secondary" data-action="quit">🚪 Quitter le match</button>
+        ${state.confirmQuit
+          ? `<p class="quit-confirm">Quitter ? Tu pourras reprendre ce match depuis le menu.</p>
+             <div class="btn-row"><button class="btn-primary" data-action="quit">Oui, quitter</button><button class="btn-secondary" data-action="cancel-quit">Non</button></div>`
+          : '<button class="btn-secondary" data-action="ask-quit">🚪 Quitter le match</button>'}
       </div>
     </div>
   </div>`;
@@ -819,7 +992,7 @@ function renderEditor() {
         <p class="field-label">Nouvelle question</p>
         ${form}
         <input type="text" class="menu-input" id="ed-explain" placeholder="Explication affichée après la réponse (facultatif)">
-        ${state.editorMsg ? `<p class="editor-msg ${state.editorMsg.type}">${escapeHtml(state.editorMsg.text)}</p>` : ''}
+        <p class="editor-msg ${state.editorMsg ? state.editorMsg.type : ''}" role="status">${state.editorMsg ? escapeHtml(state.editorMsg.text) : ''}</p>
         <button class="menu-primary-btn" data-action="editor-add">Ajouter la question</button>
       </div>
 
@@ -865,8 +1038,10 @@ function editorAdd() {
 }
 
 function editorError(text) {
-  state.editorMsg = { type: 'ko', text };
-  render();
+  // Pas de render() ici : il viderait les champs déjà remplis.
+  const el = document.querySelector('.editor-msg');
+  el.className = 'editor-msg ko';
+  el.textContent = text;
 }
 
 function editorExport() {
@@ -884,14 +1059,24 @@ function editorImport(file) {
     try {
       const data = JSON.parse(reader.result);
       let added = 0;
+      let ignored = 0;
       Object.keys(BANK_INFO).forEach((k) => {
-        if (Array.isArray(data[k])) {
-          state.custom[k] = (state.custom[k] || []).concat(data[k]);
-          added += data[k].length;
-        }
+        if (!Array.isArray(data[k])) return;
+        const list = (state.custom[k] = state.custom[k] || []);
+        const known = new Set(list.map((q) => JSON.stringify(q)));
+        data[k].forEach((q) => {
+          if (!validQuestion(q, k) || known.has(JSON.stringify(q))) { ignored++; return; }
+          known.add(JSON.stringify(q));
+          list.push(q);
+          added++;
+        });
       });
       saveCustom();
-      state.editorMsg = { type: 'ok', text: `${added} question${added > 1 ? 's' : ''} importée${added > 1 ? 's' : ''}.` };
+      const s = added > 1 ? 's' : '';
+      state.editorMsg = {
+        type: added ? 'ok' : 'ko',
+        text: `${added} question${s} importée${s}.` + (ignored ? ` ${ignored} ignorée${ignored > 1 ? 's' : ''} (incomplète ou déjà présente).` : '')
+      };
     } catch (e) {
       state.editorMsg = { type: 'ko', text: "Ce fichier n'est pas un export de Quiz Quest." };
     }
@@ -911,11 +1096,12 @@ function publish() {
   if (m && state.screen !== 'menu' && state.screen !== 'editor') {
     const round = currentRound();
     Object.assign(snap, {
-      round: { title: round.title, icon: round.icon, rules: round.rules(), index: m.r, count: m.rounds.length, q: m.q, qCount: round.count(state.setup) },
+      round: { title: round.title, icon: round.icon, rules: round.rules(), index: Math.min(m.r, m.rounds.length - 1), count: m.rounds.length, q: m.q, qCount: round.count(state.match) },
       teams: m.teams.map((t) => ({ name: t.name, color: t.color, score: t.score, joker: t.joker })),
       phase: m.phase, answering: m.answering, timedOut: !!m.timedOut,
       players: m.players.map((p) => p && p.name),
       question: m.question, cluesShown: m.cluesShown, disabled: m.disabled, hidden: m.hidden,
+      canJoker: canJoker(), canUndo: m.undo.length > 0,
       message: m.message, lit: m.lit, goal: m.goal
     });
   }
@@ -945,6 +1131,11 @@ function handleAction(action, data) {
     case 'joker': useJoker(data.team != null ? Number(data.team) : null); break;
     case 'adjust-score': adjustScore(Number(data.team), Number(data.delta)); break;
     case 'toggle-pause': togglePause(); break;
+    case 'undo': undo(); break;
+    case 'skip': skipQuestion(); break;
+    case 'resume-match': resumeMatch(); break;
+    case 'ask-quit': state.confirmQuit = true; render(); break;
+    case 'cancel-quit': state.confirmQuit = false; render(); break;
     case 'quit':
     case 'to-menu': quitToMenu(); break;
     case 'toggle-sound': SoundEngine.toggleMute(); updateMuteBtn(); render(); break;
@@ -1017,7 +1208,9 @@ function toggleFullscreen() {
 }
 
 document.addEventListener('keydown', (e) => {
+  // e.repeat : une touche restée enfoncée ne doit pas enchaîner les étapes.
   if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.repeat) { if (e.target.tagName !== 'INPUT') e.preventDefault(); return; }
   if (e.target.tagName === 'INPUT') {
     // Entrée dans un prénom : ajoute directement le joueur suivant.
     if (e.key === 'Enter' && e.target.dataset.bind === 'player-name') {
@@ -1027,7 +1220,7 @@ document.addEventListener('keydown', (e) => {
   }
   const key = e.key.toLowerCase();
   if (key === 'f') { toggleFullscreen(); return; }
-  if (key === 'escape' && isPlaying()) { togglePause(); return; }
+  if ((key === 'escape' || key === 'p') && isPlaying()) { togglePause(); return; }
   if (state.paused) return;
 
   if (key === 'enter' || key === ' ') {
@@ -1040,6 +1233,8 @@ document.addEventListener('keydown', (e) => {
   else if (key === 'i') nextClue();
   else if (key === 't' || key === '+') addTime();
   else if (key === 'j') useJoker(null);
+  else if (key === 's') skipQuestion();
+  else if (key === 'z') undo();
   else if (CONFIG.BUZZER_KEYS.includes(key)) buzz(CONFIG.BUZZER_KEYS.indexOf(key));
 });
 
@@ -1055,13 +1250,16 @@ muteBtn.addEventListener('click', () => {
 updateMuteBtn();
 document.getElementById('fullscreen-toggle').addEventListener('click', toggleFullscreen);
 
+window.addEventListener('pagehide', () => { if (isPlaying()) saveMatch(); });
+
 render();
 
 if (Scene3D.isAvailable()) {
   Scene3D.init(document.getElementById('scene3d-root')).then((ok) => {
     if (ok && state.match && state.screen !== 'menu') {
       Scene3D.setTeams(state.match.teams);
-      Scene3D.setHallLanterns(state.match.goal, state.match.lit);
+      Scene3D.setColor(currentRound().color);
+      syncScene();
     }
     render();
   });
