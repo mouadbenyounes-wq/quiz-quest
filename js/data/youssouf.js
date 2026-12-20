@@ -3,10 +3,13 @@
 // Règle de ce fichier : uniquement ce que dit le Coran (sourate 12 et les deux
 // autres versets qui citent Youssouf : 6:84 et 40:34). Pas de prénom ni de détail venu
 // d'ailleurs. Chaque explication finit par le verset, pour pouvoir vérifier.
+// L'ordre des questions dans chaque liste est celui de l'histoire : le jeu les pose
+// dans cet ordre. Pour en ajouter une, la placer au bon endroit du récit.
 // La bonne réponse est toujours écrite en premier (answer: 0) : le jeu mélange l'ordre.
 
 QUESTION_BANKS.youssouf = [
   // --- Le rêve et le complot
+  { question: "Comment Allah présente-t-Il le récit fait dans cette sourate ?", choices: ["Comme le meilleur des récits", "Comme le plus long des récits", "Comme le premier de tous les récits", "Comme un récit secret"], answer: 0, explain: "En arabe : « ahsan al-qasas ». (Verset 3)" },
   { question: "Dans son rêve, que voit Youssouf se prosterner devant lui ?", choices: ["Onze étoiles, le soleil et la lune", "Douze étoiles, le soleil et la lune", "Sept étoiles et le soleil", "Onze étoiles, mais ni soleil ni lune"], answer: 0, explain: "Il raconte ce rêve à son père. (Verset 4)" },
   { question: "Quel conseil Yaqoub donne-t-il à Youssouf après son rêve ?", choices: ["Ne pas le raconter à ses frères", "Le raconter d'abord à ses frères", "L'oublier", "Quitter le pays avant la nuit"], answer: 0, explain: "Il craint que ses frères préparent un complot contre lui. (Verset 5)" },
   { question: "Pourquoi les frères en veulent-ils à Youssouf ?", choices: ["Ils pensent que leur père l'aime plus qu'eux", "Il a refusé de travailler", "Il a raconté à leur père un de leurs secrets", "Il leur a pris de l'argent"], answer: 0, explain: "Ils le disent de Youssouf et de son frère. (Verset 8)" },
@@ -60,8 +63,8 @@ QUESTION_BANKS.youssouf = [
   { question: "En envoyant ses fils chercher Youssouf, que leur interdit Yaqoub ?", choices: ["De désespérer de la miséricorde d'Allah", "De parler au roi sans être tous ensemble", "De voyager la nuit", "De revenir sans provisions"], answer: 0, explain: "Après toutes ces années, il garde espoir. (Verset 87)" },
 
   // --- Le pardon
-  { question: "Que dit Youssouf à ses frères quand ils reconnaissent leur faute ?", choices: ["Qu'il n'y a aucun reproche contre eux aujourd'hui", "Qu'ils iront en prison comme lui", "Qu'ils doivent d'abord rendre tout ce qu'ils ont pris", "Qu'il ne veut plus les voir"], answer: 0, explain: "Et il demande à Allah de leur pardonner. (Verset 92)" },
   { question: "Selon Youssouf, quelles qualités Allah ne laisse-t-Il pas sans récompense ?", choices: ["La piété et la patience", "La force et la ruse", "La richesse et le pouvoir", "La beauté et la jeunesse"], answer: 0, explain: "Il le dit au moment où il révèle son identité. (Verset 90)" },
+  { question: "Que dit Youssouf à ses frères quand ils reconnaissent leur faute ?", choices: ["Qu'il n'y a aucun reproche contre eux aujourd'hui", "Qu'ils iront en prison comme lui", "Qu'ils doivent d'abord rendre tout ce qu'ils ont pris", "Qu'il ne veut plus les voir"], answer: 0, explain: "Et il demande à Allah de leur pardonner. (Verset 92)" },
   { question: "Que perçoit Yaqoub dès que la caravane se met en route avec la tunique ?", choices: ["L'odeur de Youssouf", "La voix de Youssouf", "Une lumière dans le ciel", "Le bruit des chameaux"], answer: 0, explain: "Son entourage ne le croit pas. (Versets 94 et 95)" },
   { question: "Comment Yaqoub retrouve-t-il la vue ?", choices: ["On pose la tunique de Youssouf sur son visage", "Il se lave avec l'eau du puits où était Youssouf", "Youssouf pose la main sur ses yeux", "Il boit dans la coupe du roi"], answer: 0, explain: "Youssouf avait demandé de le faire. (Versets 93 et 96)" },
   { question: "Que demandent les frères à leur père à la fin de l'histoire ?", choices: ["De demander pardon à Allah pour eux", "De partager ses biens entre eux", "De ne rien raconter à leurs voisins", "De les laisser partir"], answer: 0, explain: "Yaqoub promet de le faire. (Versets 97 et 98)" },
@@ -71,47 +74,46 @@ QUESTION_BANKS.youssouf = [
   // --- Vue d'ensemble (les plus difficiles)
   { question: "Combien de rêves différents sont racontés dans la sourate Youssouf ?", choices: ["4", "2", "3", "6"], answer: 0, explain: "Celui de Youssouf, ceux des deux prisonniers et celui du roi. (Versets 4, 36 et 43)" },
   { question: "Dans la sourate Youssouf, quel titre porte celui qui gouverne l'Égypte ?", choices: ["Le roi", "Pharaon", "Le calife", "Le sultan"], answer: 0, explain: "Le mot « Pharaon » n'apparaît pas dans cette sourate. (Versets 43, 50 et 54)" },
-  { question: "Comment Allah présente-t-Il le récit fait dans cette sourate ?", choices: ["Comme le meilleur des récits", "Comme le plus long des récits", "Comme le premier de tous les récits", "Comme un récit secret"], answer: 0, explain: "En arabe : « ahsan al-qasas ». (Verset 3)" },
   { question: "Quelle autre sourate rappelle que Youssouf est venu avec des preuves évidentes ?", choices: ["Ghafir", "Al-Kahf", "Yasin", "Maryam"], answer: 0, explain: "Il est aussi cité dans la sourate Al-An'am, verset 84. (Sourate 40, verset 34)" }
 ];
 
 QUESTION_BANKS.youssouf_vf = [
   { question: "Youssouf reçoit une révélation d'Allah au moment de l'épreuve du puits.", answer: true, explain: "Allah lui annonce qu'il rappellera un jour cette affaire à ses frères. (Verset 15)" },
-  { question: "L'homme qui a acheté Youssouf pense à l'adopter comme un fils.", answer: true, explain: "« Il se peut qu'il nous soit utile ou que nous l'adoptions. » (Verset 21)" },
-  { question: "On emprisonne Youssouf alors qu'on avait vu des preuves de son innocence.", answer: true, explain: "La décision est prise après avoir vu les preuves. (Verset 35)" },
-  { question: "Interrogées par le roi, les femmes disent ne connaître rien de mauvais sur Youssouf.", answer: true, explain: "Et la femme d'Al-Aziz reconnaît que c'était elle la fautive. (Verset 51)" },
-  { question: "Youssouf révèle à son frère qui il est avant que la coupe soit cherchée.", answer: true, explain: "« Je suis ton frère. Ne te chagrine donc pas. » (Versets 69 et 70)" },
-  { question: "L'aîné des frères refuse de quitter le pays sans la permission de son père.", answer: true, explain: "Ou jusqu'à ce qu'Allah juge en sa faveur. (Verset 80)" },
-  { question: "Yaqoub parle de « belle patience » à deux moments de l'histoire.", answer: true, explain: "Quand il perd Youssouf, puis quand un autre fils est retenu. (Versets 18 et 83)" },
-  { question: "Youssouf fait monter ses parents sur le trône.", answer: true, explain: "C'est à ce moment que son rêve se réalise. (Verset 100)" },
   { question: "Les frères rentrent le matin pour annoncer la disparition de Youssouf.", answer: false, explain: "Ils viennent le soir, en pleurant. (Verset 16)" },
   { question: "Yaqoub croit l'histoire du loup racontée par ses fils.", answer: false, explain: "Il leur répond que leurs âmes leur ont suggéré quelque chose. (Verset 18)" },
+  { question: "L'homme qui a acheté Youssouf pense à l'adopter comme un fils.", answer: true, explain: "« Il se peut qu'il nous soit utile ou que nous l'adoptions. » (Verset 21)" },
   { question: "La tunique de Youssouf a été déchirée par devant.", answer: false, explain: "Par derrière, ce qui prouve qu'il disait la vérité. (Versets 25 à 28)" },
+  { question: "On emprisonne Youssouf alors qu'on avait vu des preuves de son innocence.", answer: true, explain: "La décision est prise après avoir vu les preuves. (Verset 35)" },
   { question: "Les deux compagnons de prison ont fait le même rêve.", answer: false, explain: "L'un pressait du raisin, l'autre portait du pain sur sa tête. (Verset 36)" },
   { question: "Les notables du roi ont su expliquer son rêve.", answer: false, explain: "Ils ont dit ne pas savoir interpréter les rêves. (Verset 44)" },
   { question: "Youssouf quitte la prison dès que le roi l'appelle pour la première fois.", answer: false, explain: "Il demande d'abord une enquête sur l'affaire des femmes. (Verset 50)" },
+  { question: "Interrogées par le roi, les femmes disent ne connaître rien de mauvais sur Youssouf.", answer: true, explain: "Et la femme d'Al-Aziz reconnaît que c'était elle la fautive. (Verset 51)" },
   { question: "Les frères reconnaissent Youssouf dès leur première visite en Égypte.", answer: false, explain: "Lui les reconnaît, mais eux ne le reconnaissent pas. (Verset 58)" },
-  { question: "Une fois au pouvoir, Youssouf se venge de ses frères.", answer: false, explain: "Il leur pardonne et leur demande d'amener toute la famille. (Versets 92 et 93)" }
+  { question: "Youssouf révèle à son frère qui il est avant que la coupe soit cherchée.", answer: true, explain: "« Je suis ton frère. Ne te chagrine donc pas. » (Versets 69 et 70)" },
+  { question: "L'aîné des frères refuse de quitter le pays sans la permission de son père.", answer: true, explain: "Ou jusqu'à ce qu'Allah juge en sa faveur. (Verset 80)" },
+  { question: "Yaqoub parle de « belle patience » à deux moments de l'histoire.", answer: true, explain: "Quand il perd Youssouf, puis quand un autre fils est retenu. (Versets 18 et 83)" },
+  { question: "Une fois au pouvoir, Youssouf se venge de ses frères.", answer: false, explain: "Il leur pardonne et leur demande d'amener toute la famille. (Versets 92 et 93)" },
+  { question: "Youssouf fait monter ses parents sur le trône.", answer: true, explain: "C'est à ce moment que son rêve se réalise. (Verset 100)" }
 ];
 
 // Volontairement, aucun prophète ne parle à la première personne ici.
 QUESTION_BANKS.youssouf_qsj = [
-  { clues: ["On s'est servi de moi pour mentir, puis j'ai prouvé la vérité.", "J'ai été déchirée par derrière.", "Posée sur le visage de Yaqoub, j'ai été là quand il a retrouvé la vue."],
-    choices: ["La tunique de Youssouf", "La coupe du roi", "Le seau du puits", "Le couteau d'une invitée"], answer: 0, explain: "Elle revient à trois moments de l'histoire. (Versets 18, 25 et 96)" },
   { clues: ["On m'accuse, mais je suis innocent.", "Yaqoub avait peur de moi pour son fils.", "Les frères ont dit que j'avais dévoré Youssouf."],
     choices: ["Le loup", "Le chercheur d'eau", "Un oiseau", "Le gardien de la prison"], answer: 0, explain: "Le sang sur la tunique était faux. (Versets 13, 17 et 18)" },
-  { clues: ["J'ai posé une question à mes notables, et aucun n'a su répondre.", "J'ai interrogé des femmes pour connaître la vérité.", "J'ai rêvé de sept vaches grasses et de sept vaches maigres."],
-    choices: ["Le roi", "Al-Aziz", "Un compagnon de prison", "L'aîné des frères"], answer: 0, explain: "Il donne ensuite à Youssouf une place de confiance. (Versets 43, 44, 51 et 54)" },
-  { clues: ["J'ai rappelé aux autres une promesse faite au nom d'Allah.", "J'ai refusé de quitter le pays sans la permission de mon père.", "Je suis le plus âgé de ma fratrie."],
-    choices: ["L'aîné des frères", "Un compagnon de prison", "Le crieur", "Le chercheur d'eau"], answer: 0, explain: "Il envoie les autres prévenir leur père. (Versets 80 et 81)" },
-  { clues: ["J'ai fait un rêve, et Youssouf me l'a expliqué.", "Je me suis souvenu de Youssouf bien plus tard.", "Je suis retourné le voir pour qu'il explique le rêve du roi."],
-    choices: ["Le compagnon de prison libéré", "Le roi", "Le témoin", "L'un des notables"], answer: 0, explain: "Il l'appelle « Youssouf, le véridique ». (Versets 36, 45 et 46)" },
+  { clues: ["Je voyageais avec une caravane.", "J'ai fait descendre mon seau.", "J'ai crié : « Bonne nouvelle ! Voilà un garçon ! »"],
+    choices: ["Le chercheur d'eau", "Un marchand d'Égypte", "L'un des frères", "Le crieur"], answer: 0, explain: "Il cherchait de l'eau et a trouvé Youssouf. (Verset 19)" },
   { clues: ["Mes paroles ont aidé à savoir qui mentait.", "Je suis de la famille de la femme d'Al-Aziz.", "J'ai dit de regarder de quel côté la tunique était déchirée."],
     choices: ["Le témoin", "Al-Aziz", "Le roi", "Le crieur"], answer: 0, explain: "Le Coran ne donne pas son nom. (Versets 26 et 27)" },
   { clues: ["J'ai fini par reconnaître ma faute et dire la vérité.", "J'ai donné un couteau à chacune de mes invitées.", "Mon mari avait acheté Youssouf."],
     choices: ["La femme d'Al-Aziz", "Une femme de la ville", "La mère de Youssouf", "Une servante du roi"], answer: 0, explain: "Le Coran ne donne pas son prénom. (Versets 21, 31 et 51)" },
-  { clues: ["Je voyageais avec une caravane.", "J'ai fait descendre mon seau.", "J'ai crié : « Bonne nouvelle ! Voilà un garçon ! »"],
-    choices: ["Le chercheur d'eau", "Un marchand d'Égypte", "L'un des frères", "Le crieur"], answer: 0, explain: "Il cherchait de l'eau et a trouvé Youssouf. (Verset 19)" },
+  { clues: ["J'ai fait un rêve, et Youssouf me l'a expliqué.", "Je me suis souvenu de Youssouf bien plus tard.", "Je suis retourné le voir pour qu'il explique le rêve du roi."],
+    choices: ["Le compagnon de prison libéré", "Le roi", "Le témoin", "L'un des notables"], answer: 0, explain: "Il l'appelle « Youssouf, le véridique ». (Versets 36, 45 et 46)" },
+  { clues: ["J'ai posé une question à mes notables, et aucun n'a su répondre.", "J'ai interrogé des femmes pour connaître la vérité.", "J'ai rêvé de sept vaches grasses et de sept vaches maigres."],
+    choices: ["Le roi", "Al-Aziz", "Un compagnon de prison", "L'aîné des frères"], answer: 0, explain: "Il donne ensuite à Youssouf une place de confiance. (Versets 43, 44, 51 et 54)" },
   { clues: ["On a promis la charge d'un chameau à qui me rapporterait.", "On m'a cherchée dans les sacs des frères.", "J'appartiens au roi."],
-    choices: ["La coupe", "La tunique", "La couronne", "La clé des réserves"], answer: 0, explain: "Youssouf l'avait mise dans le sac de son frère. (Versets 70, 72 et 76)" }
+    choices: ["La coupe", "La tunique", "La couronne", "La clé des réserves"], answer: 0, explain: "Youssouf l'avait mise dans le sac de son frère. (Versets 70, 72 et 76)" },
+  { clues: ["J'ai rappelé aux autres une promesse faite au nom d'Allah.", "J'ai refusé de quitter le pays sans la permission de mon père.", "Je suis le plus âgé de ma fratrie."],
+    choices: ["L'aîné des frères", "Un compagnon de prison", "Le crieur", "Le chercheur d'eau"], answer: 0, explain: "Il envoie les autres prévenir leur père. (Versets 80 et 81)" },
+  { clues: ["On s'est servi de moi pour mentir, puis j'ai prouvé la vérité.", "J'ai été déchirée par derrière.", "Posée sur le visage de Yaqoub, j'ai été là quand il a retrouvé la vue."],
+    choices: ["La tunique de Youssouf", "La coupe du roi", "Le seau du puits", "Le couteau d'une invitée"], answer: 0, explain: "Elle revient à trois moments de l'histoire. (Versets 18, 25 et 96)" }
 ];

@@ -30,7 +30,8 @@ const THEMES = {
   general:  { label: '🌙 Religion (général)' },
   youssouf: {
     label: '⭐ Histoire de Youssouf',
-    hint: "Niveau moyen à difficile, pour adolescents. Uniquement d'après le Coran : le verset est donné après chaque réponse.",
+    story: true, // chaque manche suit l'ordre des questions dans le fichier
+    hint: "Niveau moyen à difficile, pour adolescents. Uniquement d'après le Coran : les questions suivent l'ordre de l'histoire, avec le verset après chaque réponse.",
     banks: { vraifaux: 'youssouf_vf', quisuisje: 'youssouf_qsj', player: 'youssouf', level: 'youssouf' }
   }
 };
@@ -181,10 +182,40 @@ function shuffled(raw) {
   return { choices: order.map((i) => raw.choices[i]), answer: order.indexOf(raw.answer) };
 }
 
+// Thème « histoire » : choisit d'avance les questions de la manche, réparties du
+// début à la fin du récit et gardées dans l'ordre.
+function planStory(key) {
+  const m = state.match;
+  const bank = getBank(key);
+  const count = currentRound().count(m);
+  // La finale porte sur la fin de l'histoire.
+  const first = m.rounds[m.r] === 'finale' ? Math.max(0, bank.length - 12) : 0;
+  const indexes = (skipSeen) => bank.map((_, i) => i)
+    .filter((i) => i >= first && !m.used.has(questionId(key, bank[i])) && !(skipSeen && state.seen.has(questionId(key, bank[i]))));
+  let pool = indexes(true);
+  if (pool.length < count) {
+    bank.slice(first).forEach((q) => state.seen.delete(questionId(key, q)));
+    pool = indexes(false);
+  }
+  // Une question au hasard dans chaque tranche du récit.
+  return Array.from({ length: Math.min(count, pool.length) }, (_, n) => {
+    const size = pool.length / Math.min(count, pool.length);
+    const from = Math.floor(n * size);
+    const to = Math.floor((n + 1) * size);
+    return bank[pool[from + Math.floor(Math.random() * (to - from))]];
+  });
+}
+
+const questionId = (key, q) => key + ':' + (q.question || q.clues[0]);
+
 function pickQuestion(key) {
   const m = state.match;
   const bank = getBank(key);
-  const id = (q) => key + ':' + (q.question || q.clues[0]);
+  const id = (q) => questionId(key, q);
+  if ((THEMES[m.theme] || {}).story) {
+    if (m.q === 0 || !m.plan) m.plan = planStory(key);
+    if (m.plan[m.q]) return ask(m.plan[m.q], key);
+  }
   let pool = bank.filter((q) => !state.seen.has(id(q)) && !m.used.has(id(q)));
   if (!pool.length) {
     // Tout a déjà été posé : on recommence, en évitant les questions de ce match.
@@ -192,9 +223,12 @@ function pickQuestion(key) {
     pool = bank.filter((q) => !m.used.has(id(q)));
     if (!pool.length) pool = bank;
   }
-  const q = pool[Math.floor(Math.random() * pool.length)];
-  m.used.add(id(q));
-  state.seen.add(id(q));
+  return ask(pool[Math.floor(Math.random() * pool.length)], key);
+}
+
+function ask(q, key) {
+  state.match.used.add(questionId(key, q));
+  state.seen.add(questionId(key, q));
   localStorage.setItem(SEEN_KEY, JSON.stringify([...state.seen]));
   return normalize(q, key);
 }
