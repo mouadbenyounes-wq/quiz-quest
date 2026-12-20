@@ -187,22 +187,31 @@ function shuffled(raw) {
 function planStory(key) {
   const m = state.match;
   const bank = getBank(key);
+  const round = m.rounds[m.r];
   const count = currentRound().count(m);
-  // La finale porte sur la fin de l'histoire.
-  const first = m.rounds[m.r] === 'finale' ? Math.max(0, bank.length - 12) : 0;
-  const indexes = (skipSeen) => bank.map((_, i) => i)
-    .filter((i) => i >= first && !m.used.has(questionId(key, bank[i])) && !(skipSeen && state.seen.has(questionId(key, bank[i]))));
-  let pool = indexes(true);
+  if (round === 'finale') return drawInOrder(key, bank.slice(-12), count); // la fin de l'histoire
+  const story = bank.filter((q) => !q.intro);
+  if (round !== 'classique') return drawInOrder(key, story, count);
+  // Le match s'ouvre sur quelques questions d'échauffement (autant pour chaque équipe).
+  const warmup = drawInOrder(key, bank.filter((q) => q.intro), count > 6 ? 4 : 2);
+  return warmup.concat(drawInOrder(key, story, count - warmup.length));
+}
+
+// Tire « count » questions réparties sur toute la liste, sans changer leur ordre.
+function drawInOrder(key, list, count) {
+  const m = state.match;
+  const free = list.filter((q) => !m.used.has(questionId(key, q)));
+  let pool = free.filter((q) => !state.seen.has(questionId(key, q)));
   if (pool.length < count) {
-    bank.slice(first).forEach((q) => state.seen.delete(questionId(key, q)));
-    pool = indexes(false);
+    list.forEach((q) => state.seen.delete(questionId(key, q)));
+    pool = free;
   }
-  // Une question au hasard dans chaque tranche du récit.
-  return Array.from({ length: Math.min(count, pool.length) }, (_, n) => {
-    const size = pool.length / Math.min(count, pool.length);
-    const from = Math.floor(n * size);
-    const to = Math.floor((n + 1) * size);
-    return bank[pool[from + Math.floor(Math.random() * (to - from))]];
+  const n = Math.min(count, pool.length);
+  // Une question au hasard dans chaque tranche de la liste.
+  return Array.from({ length: n }, (_, i) => {
+    const from = Math.floor((i * pool.length) / n);
+    const to = Math.floor(((i + 1) * pool.length) / n);
+    return pool[from + Math.floor(Math.random() * (to - from))];
   });
 }
 

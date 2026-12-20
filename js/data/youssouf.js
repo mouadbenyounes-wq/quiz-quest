@@ -1,17 +1,30 @@
 // Thème « Histoire de Youssouf » : niveau moyen à difficile, pour adolescents.
 //
-// Règle de ce fichier : uniquement ce que dit le Coran (sourate 12 et les deux
-// autres versets qui citent Youssouf : 6:84 et 40:34). Pas de prénom ni de détail venu
+// Règle de ce fichier : uniquement ce que dit le Coran (la sourate 12, et
+// quelques versets sur Youssouf et sa famille : 6:84-89, 11:71 et 40:34). Pas de prénom ni de détail venu
 // d'ailleurs. Chaque explication finit par le verset, pour pouvoir vérifier.
 // L'ordre des questions dans chaque liste est celui de l'histoire : le jeu les pose
 // dans cet ordre. Pour en ajouter une, la placer au bon endroit du récit.
+// L'épisode de la femme d'Al-Aziz (versets 23 à 32) est volontairement réduit à :
+// Youssouf est accusé à tort, reste pieux, et son innocence est reconnue.
+// « intro: true » : question d'échauffement, posée seulement au début du match.
 // La bonne réponse est toujours écrite en premier (answer: 0) : le jeu mélange l'ordre.
 
 QUESTION_BANKS.youssouf = [
+  // --- Échauffement (intro: true) : des questions plus simples qui ouvrent le match
+  { intro: true, question: "Quel est le numéro de la sourate Youssouf dans le Coran ?", choices: ["12", "2", "19", "36"], answer: 0, explain: "Elle compte 111 versets. (Sourate 12)" },
+  { intro: true, question: "Au début de la sourate, en quelle langue est-il dit que le Coran est descendu ?", choices: ["En arabe", "En hébreu", "En persan", "En grec"], answer: 0, explain: "« Un Coran en arabe, afin que vous raisonniez. » (Verset 2)" },
+  { intro: true, question: "Comment Allah présente-t-Il le récit fait dans cette sourate ?", choices: ["Comme le meilleur des récits", "Comme le plus long des récits", "Comme le premier de tous les récits", "Comme un récit secret"], answer: 0, explain: "En arabe : « ahsan al-qasas ». (Verset 3)" },
+  { intro: true, question: "Comment s'appelle le père de Youssouf ?", choices: ["Yaqoub", "Ishaq", "Ismaïl", "Zakariya"], answer: 0, explain: "Il est prophète, lui aussi. (Versets 4 à 6 et 38)" },
+  { intro: true, question: "Comment s'appelle le grand-père de Youssouf ?", choices: ["Ishaq", "Ismaïl", "Loût", "Nouh"], answer: 0, explain: "Ishaq est le père de Yaqoub. (Verset 38 et sourate 11, verset 71)" },
+  { intro: true, question: "Comment s'appelle l'arrière-grand-père de Youssouf ?", choices: ["Ibrahim", "Nouh", "Idriss", "Adam"], answer: 0, explain: "Ibrahim, puis Ishaq, puis Yaqoub, puis Youssouf. (Verset 38 et sourate 11, verset 71)" },
+  { intro: true, question: "Quel point commun ont Youssouf, son père, son grand-père et son arrière-grand-père ?", choices: ["Ils sont tous prophètes", "Ils ont tous gouverné l'Égypte", "Ils sont tous allés en prison", "Ils ont tous été vendus"], answer: 0, explain: "Quatre générations de prophètes à la suite. (Sourate 6, versets 84 à 89)" },
+  { intro: true, question: "À qui Youssouf raconte-t-il son rêve ?", choices: ["À son père", "À sa mère", "À l'aîné de ses frères", "À un ami"], answer: 0, explain: "« Ô mon père, j'ai vu onze étoiles, le soleil et la lune… » (Verset 4)" },
+
   // --- Le rêve et le complot
-  { question: "Comment Allah présente-t-Il le récit fait dans cette sourate ?", choices: ["Comme le meilleur des récits", "Comme le plus long des récits", "Comme le premier de tous les récits", "Comme un récit secret"], answer: 0, explain: "En arabe : « ahsan al-qasas ». (Verset 3)" },
   { question: "Dans son rêve, que voit Youssouf se prosterner devant lui ?", choices: ["Onze étoiles, le soleil et la lune", "Douze étoiles, le soleil et la lune", "Sept étoiles et le soleil", "Onze étoiles, mais ni soleil ni lune"], answer: 0, explain: "Il raconte ce rêve à son père. (Verset 4)" },
   { question: "Quel conseil Yaqoub donne-t-il à Youssouf après son rêve ?", choices: ["Ne pas le raconter à ses frères", "Le raconter d'abord à ses frères", "L'oublier", "Quitter le pays avant la nuit"], answer: 0, explain: "Il craint que ses frères préparent un complot contre lui. (Verset 5)" },
+  { question: "Quand Yaqoub met Youssouf en garde, qui appelle-t-il « l'ennemi déclaré » de l'homme ?", choices: ["Le Diable", "Le loup", "La jalousie", "Le roi"], answer: 0, explain: "À la fin, Youssouf dira que le Diable avait semé la discorde entre ses frères et lui. (Versets 5 et 100)" },
   { question: "Pourquoi les frères en veulent-ils à Youssouf ?", choices: ["Ils pensent que leur père l'aime plus qu'eux", "Il a refusé de travailler", "Il a raconté à leur père un de leurs secrets", "Il leur a pris de l'argent"], answer: 0, explain: "Ils le disent de Youssouf et de son frère. (Verset 8)" },
   { question: "Certains frères parlent de tuer Youssouf. Que propose l'un d'eux à la place ?", choices: ["Le jeter au fond d'un puits", "L'enfermer dans une grotte", "Le perdre dans le désert", "Le vendre au marché"], answer: 0, explain: "Il pense qu'une caravane pourra le recueillir. (Verset 10)" },
   { question: "Avant de laisser partir Youssouf, que craint Yaqoub ?", choices: ["Qu'un loup le dévore", "Qu'il tombe dans un puits", "Qu'il se noie", "Qu'il se perde dans la nuit"], answer: 0, explain: "Les frères reprendront cette idée pour leur mensonge. (Versets 13 et 17)" },
@@ -23,13 +36,11 @@ QUESTION_BANKS.youssouf = [
 
   // --- L'arrivée en Égypte
   { question: "Qui découvre Youssouf dans le puits ?", choices: ["Le chercheur d'eau d'une caravane", "Un berger qui cherchait ses moutons", "Un soldat du roi", "L'un de ses frères"], answer: 0, explain: "Il fait descendre son seau et s'écrie : « Bonne nouvelle ! » (Verset 19)" },
+  { question: "Dans quel pays vit l'homme qui achète Youssouf ?", choices: ["En Égypte", "Au Yémen", "En Perse", "En Inde"], answer: 0, explain: "C'est là que Youssouf va grandir. (Verset 21)" },
   { question: "À quel prix Youssouf est-il vendu ?", choices: ["Quelques dirhams", "Un sac d'or", "La charge d'un chameau", "Sept vaches"], answer: 0, explain: "Le Coran parle d'un prix très bas. (Verset 20)" },
   { question: "Que demande à sa femme l'homme d'Égypte qui a acheté Youssouf ?", choices: ["De bien l'accueillir", "De le faire travailler dur", "De le renvoyer chez lui", "De le surveiller jour et nuit"], answer: 0, explain: "Il espère qu'il leur sera utile, ou l'adopter comme un fils. (Verset 21)" },
   { question: "Que donne Allah à Youssouf quand il atteint sa maturité ?", choices: ["La sagesse et le savoir", "La richesse et le commandement", "Une grande maison", "La force et la célébrité"], answer: 0, explain: "« C'est ainsi que Nous récompensons les bienfaisants. » (Verset 22)" },
-  { question: "La tunique de Youssouf est déchirée par derrière. Qu'est-ce que cela prouve ?", choices: ["Qu'il fuyait et qu'il dit la vérité", "Qu'il s'est battu avec un garde de la maison", "Qu'il a menti", "Qu'il voulait voler"], answer: 0, explain: "La femme l'a déchirée alors qu'ils couraient vers la porte. (Versets 25 à 28)" },
-  { question: "Qui propose de regarder de quel côté la tunique est déchirée ?", choices: ["Un témoin de la famille de la femme", "Le roi, quand il apprend l'affaire", "Youssouf lui-même", "Un compagnon de prison"], answer: 0, explain: "Déchirée devant, elle disait vrai ; derrière, c'était lui. (Versets 26 et 27)" },
-  { question: "Que font les femmes de la ville quand elles voient Youssouf ?", choices: ["Elles se coupent les mains", "Elles s'enfuient", "Elles appellent les gardes de la maison", "Elles se mettent à pleurer"], answer: 0, explain: "Elles avaient chacune un couteau et ont été saisies d'admiration. (Verset 31)" },
-  { question: "À quoi les femmes de la ville comparent-elles Youssouf ?", choices: ["À un ange noble", "À un grand roi", "À la pleine lune", "À une étoile"], answer: 0, explain: "« Ce n'est pas un être humain, ce n'est qu'un ange noble ! » (Verset 31)" },
+  { question: "Youssouf est accusé à tort. Qu'est-ce qui prouve son innocence ?", choices: ["Sa tunique déchirée par derrière", "Une lettre écrite par son père", "Le témoignage de ses frères", "Un objet retrouvé dans son sac"], answer: 0, explain: "Cela montrait qu'il s'enfuyait et qu'il disait la vérité. (Versets 25 à 28)" },
   { question: "Plutôt que de désobéir à Allah, que préfère Youssouf ?", choices: ["La prison", "L'exil", "La pauvreté", "Retourner dans le puits"], answer: 0, explain: "Il le dit dans une invocation, et Allah l'exauce. (Versets 33 et 34)" },
 
   // --- La prison
@@ -42,10 +53,11 @@ QUESTION_BANKS.youssouf = [
   // --- Le rêve du roi
   { question: "Dans le rêve du roi, qu'arrive-t-il aux sept vaches grasses ?", choices: ["Sept vaches maigres les mangent", "Elles se noient", "Elles s'enfuient", "Des loups les attaquent"], answer: 0, explain: "Il voit aussi sept épis verts et d'autres secs. (Verset 43)" },
   { question: "Que répondent les notables quand le roi raconte son rêve ?", choices: ["Que c'est un amas de rêves confus", "Que le roi va bientôt perdre son trône", "Qu'une guerre arrive", "Qu'il faut demander à Youssouf"], answer: 0, explain: "Ils reconnaissent ne pas savoir interpréter les rêves. (Verset 44)" },
+  { question: "Quel surnom le compagnon libéré donne-t-il à Youssouf en venant l'interroger ?", choices: ["Le véridique", "Le patient", "Le généreux", "Le savant"], answer: 0, explain: "En arabe : « as-siddiq ». (Verset 46)" },
   { question: "Comment Youssouf conseille-t-il de garder la récolte ?", choices: ["En la laissant en épis", "En la réduisant en farine", "En l'enterrant sous le sable", "En la vendant aux voisins"], answer: 0, explain: "Sauf la petite quantité à manger. (Verset 47)" },
   { question: "Selon Youssouf, combien d'années difficiles suivront les bonnes récoltes ?", choices: ["Sept", "Trois", "Dix", "Quatorze"], answer: 0, explain: "Il faudra vivre sur les réserves des sept premières années. (Versets 47 et 48)" },
   { question: "Qu'annonce Youssouf après les sept années difficiles ?", choices: ["Une année où les gens seront secourus", "Sept autres années encore plus difficiles", "Une grande guerre", "Le départ du roi"], answer: 0, explain: "Cette année-là, les gens iront de nouveau au pressoir. (Verset 49)" },
-  { question: "Le roi fait appeler Youssouf en prison. Que fait d'abord Youssouf ?", choices: ["Il demande une enquête sur l'affaire des femmes", "Il sort aussitôt pour remercier le roi de sa bonté", "Il refuse de parler au messager", "Il demande une récompense"], answer: 0, explain: "La vérité est établie avant sa sortie. (Versets 50 et 51)" },
+  { question: "Le roi fait appeler Youssouf en prison. Que fait d'abord Youssouf ?", choices: ["Il demande que son innocence soit reconnue", "Il sort aussitôt pour remercier le roi de sa bonté", "Il refuse de parler au messager", "Il demande une récompense"], answer: 0, explain: "La vérité est établie avant sa sortie. (Versets 50 et 51)" },
   { question: "Quelle responsabilité Youssouf demande-t-il au roi ?", choices: ["S'occuper des dépôts du pays", "Commander l'armée du pays", "Diriger la prison", "Construire un nouveau palais"], answer: 0, explain: "Ce sont les réserves du pays. (Verset 55)" },
   { question: "Quelles qualités Youssouf cite-t-il pour gérer les réserves ?", choices: ["Bon gardien et savant", "Fort et courageux", "Riche et généreux", "Jeune et rapide"], answer: 0, explain: "En arabe : « hafidh » et « alim ». (Verset 55)" },
 
@@ -63,6 +75,7 @@ QUESTION_BANKS.youssouf = [
   { question: "En envoyant ses fils chercher Youssouf, que leur interdit Yaqoub ?", choices: ["De désespérer de la miséricorde d'Allah", "De parler au roi sans être tous ensemble", "De voyager la nuit", "De revenir sans provisions"], answer: 0, explain: "Après toutes ces années, il garde espoir. (Verset 87)" },
 
   // --- Le pardon
+  { question: "Touchés par la misère, avec quoi les frères reviennent-ils devant Youssouf ?", choices: ["Une marchandise de peu de valeur", "Un coffre rempli d'or", "Un troupeau de chameaux", "Une lettre signée du roi"], answer: 0, explain: "Ils lui demandent d'être charitable envers eux. (Verset 88)" },
   { question: "Selon Youssouf, quelles qualités Allah ne laisse-t-Il pas sans récompense ?", choices: ["La piété et la patience", "La force et la ruse", "La richesse et le pouvoir", "La beauté et la jeunesse"], answer: 0, explain: "Il le dit au moment où il révèle son identité. (Verset 90)" },
   { question: "Que dit Youssouf à ses frères quand ils reconnaissent leur faute ?", choices: ["Qu'il n'y a aucun reproche contre eux aujourd'hui", "Qu'ils iront en prison comme lui", "Qu'ils doivent d'abord rendre tout ce qu'ils ont pris", "Qu'il ne veut plus les voir"], answer: 0, explain: "Et il demande à Allah de leur pardonner. (Verset 92)" },
   { question: "Que perçoit Yaqoub dès que la caravane se met en route avec la tunique ?", choices: ["L'odeur de Youssouf", "La voix de Youssouf", "Une lumière dans le ciel", "Le bruit des chameaux"], answer: 0, explain: "Son entourage ne le croit pas. (Versets 94 et 95)" },
@@ -82,15 +95,15 @@ QUESTION_BANKS.youssouf_vf = [
   { question: "Les frères rentrent le matin pour annoncer la disparition de Youssouf.", answer: false, explain: "Ils viennent le soir, en pleurant. (Verset 16)" },
   { question: "Yaqoub croit l'histoire du loup racontée par ses fils.", answer: false, explain: "Il leur répond que leurs âmes leur ont suggéré quelque chose. (Verset 18)" },
   { question: "L'homme qui a acheté Youssouf pense à l'adopter comme un fils.", answer: true, explain: "« Il se peut qu'il nous soit utile ou que nous l'adoptions. » (Verset 21)" },
-  { question: "La tunique de Youssouf a été déchirée par devant.", answer: false, explain: "Par derrière, ce qui prouve qu'il disait la vérité. (Versets 25 à 28)" },
   { question: "On emprisonne Youssouf alors qu'on avait vu des preuves de son innocence.", answer: true, explain: "La décision est prise après avoir vu les preuves. (Verset 35)" },
   { question: "Les deux compagnons de prison ont fait le même rêve.", answer: false, explain: "L'un pressait du raisin, l'autre portait du pain sur sa tête. (Verset 36)" },
   { question: "Les notables du roi ont su expliquer son rêve.", answer: false, explain: "Ils ont dit ne pas savoir interpréter les rêves. (Verset 44)" },
-  { question: "Youssouf quitte la prison dès que le roi l'appelle pour la première fois.", answer: false, explain: "Il demande d'abord une enquête sur l'affaire des femmes. (Verset 50)" },
-  { question: "Interrogées par le roi, les femmes disent ne connaître rien de mauvais sur Youssouf.", answer: true, explain: "Et la femme d'Al-Aziz reconnaît que c'était elle la fautive. (Verset 51)" },
+  { question: "Youssouf quitte la prison dès que le roi l'appelle pour la première fois.", answer: false, explain: "Il demande d'abord que son innocence soit reconnue. (Verset 50)" },
   { question: "Les frères reconnaissent Youssouf dès leur première visite en Égypte.", answer: false, explain: "Lui les reconnaît, mais eux ne le reconnaissent pas. (Verset 58)" },
   { question: "Youssouf révèle à son frère qui il est avant que la coupe soit cherchée.", answer: true, explain: "« Je suis ton frère. Ne te chagrine donc pas. » (Versets 69 et 70)" },
+  { question: "Quand ses frères l'accusent d'avoir volé autrefois, Youssouf se met en colère devant eux.", answer: false, explain: "Il garde sa pensée pour lui et ne la montre pas. (Verset 77)" },
   { question: "L'aîné des frères refuse de quitter le pays sans la permission de son père.", answer: true, explain: "Ou jusqu'à ce qu'Allah juge en sa faveur. (Verset 80)" },
+  { question: "Même après avoir perdu un autre fils, Yaqoub garde espoir de tous les revoir.", answer: true, explain: "« Il se peut qu'Allah me les ramène tous. » (Verset 83)" },
   { question: "Yaqoub parle de « belle patience » à deux moments de l'histoire.", answer: true, explain: "Quand il perd Youssouf, puis quand un autre fils est retenu. (Versets 18 et 83)" },
   { question: "Une fois au pouvoir, Youssouf se venge de ses frères.", answer: false, explain: "Il leur pardonne et leur demande d'amener toute la famille. (Versets 92 et 93)" },
   { question: "Youssouf fait monter ses parents sur le trône.", answer: true, explain: "C'est à ce moment que son rêve se réalise. (Verset 100)" }
@@ -100,20 +113,20 @@ QUESTION_BANKS.youssouf_vf = [
 QUESTION_BANKS.youssouf_qsj = [
   { clues: ["On m'accuse, mais je suis innocent.", "Yaqoub avait peur de moi pour son fils.", "Les frères ont dit que j'avais dévoré Youssouf."],
     choices: ["Le loup", "Le chercheur d'eau", "Un oiseau", "Le gardien de la prison"], answer: 0, explain: "Le sang sur la tunique était faux. (Versets 13, 17 et 18)" },
+  { clues: ["Une caravane s'est arrêtée près de moi.", "Un seau est descendu en moi, et on a crié : « Bonne nouvelle ! »", "Les frères ont jeté Youssouf au fond de moi."],
+    choices: ["Le puits", "La prison", "Le marché", "La grotte"], answer: 0, explain: "C'est là que la caravane trouve Youssouf. (Versets 10, 15 et 19)" },
   { clues: ["Je voyageais avec une caravane.", "J'ai fait descendre mon seau.", "J'ai crié : « Bonne nouvelle ! Voilà un garçon ! »"],
     choices: ["Le chercheur d'eau", "Un marchand d'Égypte", "L'un des frères", "Le crieur"], answer: 0, explain: "Il cherchait de l'eau et a trouvé Youssouf. (Verset 19)" },
-  { clues: ["Mes paroles ont aidé à savoir qui mentait.", "Je suis de la famille de la femme d'Al-Aziz.", "J'ai dit de regarder de quel côté la tunique était déchirée."],
-    choices: ["Le témoin", "Al-Aziz", "Le roi", "Le crieur"], answer: 0, explain: "Le Coran ne donne pas son nom. (Versets 26 et 27)" },
-  { clues: ["J'ai fini par reconnaître ma faute et dire la vérité.", "J'ai donné un couteau à chacune de mes invitées.", "Mon mari avait acheté Youssouf."],
-    choices: ["La femme d'Al-Aziz", "Une femme de la ville", "La mère de Youssouf", "Une servante du roi"], answer: 0, explain: "Le Coran ne donne pas son prénom. (Versets 21, 31 et 51)" },
   { clues: ["J'ai fait un rêve, et Youssouf me l'a expliqué.", "Je me suis souvenu de Youssouf bien plus tard.", "Je suis retourné le voir pour qu'il explique le rêve du roi."],
     choices: ["Le compagnon de prison libéré", "Le roi", "Le témoin", "L'un des notables"], answer: 0, explain: "Il l'appelle « Youssouf, le véridique ». (Versets 36, 45 et 46)" },
-  { clues: ["J'ai posé une question à mes notables, et aucun n'a su répondre.", "J'ai interrogé des femmes pour connaître la vérité.", "J'ai rêvé de sept vaches grasses et de sept vaches maigres."],
+  { clues: ["J'ai posé une question à mes notables, et aucun n'a su répondre.", "J'ai mené l'enquête pour connaître la vérité sur Youssouf.", "J'ai rêvé de sept vaches grasses et de sept vaches maigres."],
     choices: ["Le roi", "Al-Aziz", "Un compagnon de prison", "L'aîné des frères"], answer: 0, explain: "Il donne ensuite à Youssouf une place de confiance. (Versets 43, 44, 51 et 54)" },
+  { clues: ["Mon père a exigé une promesse avant de me laisser partir.", "Youssouf m'a dit qui il était avant de le dire aux autres.", "La coupe du roi a été retrouvée dans mon sac."],
+    choices: ["Le frère gardé par Youssouf", "L'aîné des frères", "Le chercheur d'eau", "Le compagnon de prison libéré"], answer: 0, explain: "Le Coran ne donne pas son prénom. (Versets 66, 69 et 76)" },
   { clues: ["On a promis la charge d'un chameau à qui me rapporterait.", "On m'a cherchée dans les sacs des frères.", "J'appartiens au roi."],
     choices: ["La coupe", "La tunique", "La couronne", "La clé des réserves"], answer: 0, explain: "Youssouf l'avait mise dans le sac de son frère. (Versets 70, 72 et 76)" },
   { clues: ["J'ai rappelé aux autres une promesse faite au nom d'Allah.", "J'ai refusé de quitter le pays sans la permission de mon père.", "Je suis le plus âgé de ma fratrie."],
     choices: ["L'aîné des frères", "Un compagnon de prison", "Le crieur", "Le chercheur d'eau"], answer: 0, explain: "Il envoie les autres prévenir leur père. (Versets 80 et 81)" },
   { clues: ["On s'est servi de moi pour mentir, puis j'ai prouvé la vérité.", "J'ai été déchirée par derrière.", "Posée sur le visage de Yaqoub, j'ai été là quand il a retrouvé la vue."],
-    choices: ["La tunique de Youssouf", "La coupe du roi", "Le seau du puits", "Le couteau d'une invitée"], answer: 0, explain: "Elle revient à trois moments de l'histoire. (Versets 18, 25 et 96)" }
+    choices: ["La tunique de Youssouf", "La coupe du roi", "Le seau du puits", "Le sac d'un des frères"], answer: 0, explain: "Elle revient à trois moments de l'histoire. (Versets 18, 25 et 96)" }
 ];
