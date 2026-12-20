@@ -1630,3 +1630,5 @@ body:has(.team-screen) #fullscreen-toggle { top: auto; bottom: 16px; }
   .team-next { font-size: 1.1rem; padding: 9px 18px; }
   .team-undo { font-size: 0.95rem; padding: 8px 12px; }
 }
+
+.theme-hint { text-align: center; margin: 10px 0 0; color: var(--menu-ink); }

@@ -19,7 +19,20 @@ const BANK_INFO = {
   petits:    { label: 'Petits (7-10 ans)', type: 'choix' },
   grands:    { label: 'Grands (11-15 ans)', type: 'choix' },
   vraifaux:  { label: 'Vrai ou Faux', type: 'vf' },
-  quisuisje: { label: 'Qui suis-je ?', type: 'qsj' }
+  quisuisje: { label: 'Qui suis-je ?', type: 'qsj' },
+  youssouf:     { label: 'Youssouf', type: 'choix' },
+  youssouf_vf:  { label: 'Youssouf : Vrai ou Faux', type: 'vf' },
+  youssouf_qsj: { label: 'Youssouf : Qui suis-je ?', type: 'qsj' }
+};
+
+// Thème du match. « banks » remplace les banques habituelles : un thème a un seul niveau.
+const THEMES = {
+  general:  { label: '🌙 Religion (général)' },
+  youssouf: {
+    label: '⭐ Histoire de Youssouf',
+    hint: "Niveau moyen à difficile, pour adolescents. Uniquement d'après le Coran : le verset est donné après chaque réponse.",
+    banks: { vraifaux: 'youssouf_vf', quisuisje: 'youssouf_qsj', player: 'youssouf', level: 'youssouf' }
+  }
 };
 
 // bank : 'player' = niveau du joueur qui répond, 'level' = niveau choisi au menu, sinon une banque précise.
@@ -57,6 +70,7 @@ const CHEERS = ['Bravo', 'MachaAllah', 'Excellent', 'Super', 'Bien joué'];
 function defaultSetup() {
   return {
     teams: CONFIG.TEAM_DEFAULT_NAMES.map((name) => ({ name, players: [] })),
+    theme: 'general',
     level: 'mix',
     perTeam: CONFIG.TEAM_QUESTIONS_OPTIONS[1],
     timeMode: 'normal',
@@ -69,7 +83,7 @@ function loadSetup() {
     const saved = JSON.parse(localStorage.getItem(SETUP_KEY));
     if (saved && saved.teams && saved.teams.length === 2) {
       const d = defaultSetup();
-      return { ...d, ...saved, rounds: { ...d.rounds, ...saved.rounds } };
+      return { ...d, ...saved, theme: THEMES[saved.theme] ? saved.theme : d.theme, rounds: { ...d.rounds, ...saved.rounds } };
     }
   } catch (e) { /* réglages illisibles : on repart des valeurs par défaut */ }
   return defaultSetup();
@@ -194,6 +208,8 @@ function defaultLevel() {
 }
 
 function bankFor(round, players) {
+  const theme = THEMES[state.match.theme];
+  if (theme && theme.banks) return theme.banks[round.bank];
   if (round.bank === 'player' || round.bank === 'level') {
     const levels = players.filter(Boolean).map((p) => p.level);
     if (round.bank === 'player' && levels.length) return levels[0];
@@ -225,7 +241,7 @@ function startMatch() {
     question: null, message: null, lastSelected: null,
     used: new Set(),
     undo: [],
-    perTeam: s.perTeam, level: s.level, mixStart: Math.random() < 0.5 ? 0 : 1,
+    perTeam: s.perTeam, theme: s.theme, level: s.level, mixStart: Math.random() < 0.5 ? 0 : 1,
     lit: 0,
     goal: Math.max(6, Math.min(16, Math.round(total * CONFIG.HALL_LANTERNS_RATIO)))
   };
@@ -704,11 +720,18 @@ function renderMenu() {
       <div class="team-setup-row">${teamsHtml}</div>
 
       <div class="time-mode-select">
+        <p class="field-label">Thème</p>
+        <div class="menu-toggle-row">
+          ${Object.entries(THEMES).map(([k, t]) => toggleBtn('set-theme', `data-theme="${k}"`, s.theme === k, t.label)).join('')}
+        </div>
+      </div>
+
+      ${THEMES[s.theme].banks ? `<p class="hint theme-hint">${THEMES[s.theme].hint}</p>` : `<div class="time-mode-select">
         <p class="field-label">Niveau des questions <span class="hint">(quand aucun prénom n'est indiqué)</span></p>
         <div class="menu-toggle-row">
           ${Object.entries(LEVELS).map(([k, l]) => toggleBtn('set-level', `data-level="${k}"`, s.level === k, l)).join('')}
         </div>
-      </div>
+      </div>`}
 
       <div class="time-mode-select">
         <p class="field-label">Manches</p>
@@ -761,7 +784,7 @@ function renderRoundIntro() {
   const round = currentRound();
   return `
   <div class="screen round-intro">
-    <div class="round-intro-tag">Manche ${m.r + 1} / ${m.rounds.length}</div>
+    <div class="round-intro-tag">${m.theme && m.theme !== 'general' ? THEMES[m.theme].label + ' · ' : ''}Manche ${m.r + 1} / ${m.rounds.length}</div>
     <h2>${round.icon} ${round.title}</h2>
     <p>${escapeHtml(round.rules())}</p>
     <div class="round-intro-scores">
@@ -1140,6 +1163,7 @@ function handleAction(action, data) {
     case 'to-menu': quitToMenu(); break;
     case 'toggle-sound': SoundEngine.toggleMute(); updateMuteBtn(); render(); break;
 
+    case 'set-theme': s.theme = data.theme; saveSetup(); render(); break;
     case 'set-level': s.level = data.level; saveSetup(); render(); break;
     case 'set-per-team': s.perTeam = Number(data.count); saveSetup(); render(); break;
     case 'set-time': {

@@ -16,6 +16,7 @@ Sans les scripts : `python3 -m http.server 8000` dans ce dossier, puis ouvre `ht
 ## Préparer le match (menu)
 
 - **Équipes** : nom de chaque équipe et, si tu veux, les prénoms des joueurs, avec leur tranche d'âge (7-10 ans ou 11-15 ans). Le jeu appelle les joueurs à tour de rôle et pose à chacun une question de son niveau. Sans prénoms, il utilise le niveau choisi juste en dessous.
+- **Thème** : religion en général, ou **Histoire de Youssouf** (niveau moyen à difficile, pour adolescents, uniquement d'après le Coran, avec le verset après chaque réponse). Les questions du thème sont dans `js/data/youssouf.js`.
 - **Manches** : la manche Questions est toujours là ; Vrai ou Faux, Qui suis-je ?, Buzzer et Question finale peuvent être activées ou non.
 - **Temps pour répondre** : libre, 30 s ou 15 s (modifiable aussi pendant la pause).
 
