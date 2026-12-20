@@ -191,6 +191,10 @@ function planStory(key) {
   const count = currentRound().count(m);
   if (round === 'finale') return drawInOrder(key, bank.slice(-12), count); // la fin de l'histoire
   const story = bank.filter((q) => !q.intro);
+  if (round === 'buzzer') {
+    const hard = story.filter((q) => q.hard && !m.used.has(questionId(key, q)));
+    return drawInOrder(key, hard.length >= count ? hard : story, count);
+  }
   if (round !== 'classique') return drawInOrder(key, story, count);
   // Le match s'ouvre sur quelques questions d'échauffement (autant pour chaque équipe).
   const warmup = drawInOrder(key, bank.filter((q) => q.intro), count > 6 ? 4 : 2);
