@@ -328,7 +328,7 @@ function showRoundIntro() {
   if (Scene3D.isReady()) {
     Scene3D.setColor(currentRound().color);
     Scene3D.setActiveTeam(null);
-    Scene3D.react('talk');
+    Scene3D.react(state.match.r === 0 ? 'hello' : 'talk');
   }
   SoundEngine.levelUp();
   render();

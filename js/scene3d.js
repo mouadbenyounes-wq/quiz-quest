@@ -2,10 +2,12 @@
 // laquelle flotte la Lanterne du Savoir, qui pose les questions. Autour,
 // les lanternes de la salle s'allument une à une (objectif commun).
 //
-// À côté de la lanterne se tient l'animateur (assets/presentateur/), un
-// personnage en tenue traditionnelle créé avec Meshy AI. Il n'a pas de
-// squelette : il est animé en code (respiration, balancement, petits gestes
-// du buste). S'il ne se charge pas, la lanterne reste seule au centre.
+// Au centre se tient l'animateur (assets/presentateur/), un
+// personnage en tenue traditionnelle créé avec Meshy AI. La version
+// presentateur-anime.glb a un squelette et 6 animations Meshy (attente,
+// parole, salut, applaudissements, encouragement, victoire). Si elle ne se
+// charge pas, on prend presentateur.glb (sans squelette, animé en code) ;
+// et si rien ne se charge, la lanterne reste seule au centre.
 // Les lanternes sont construites en code ; le sol et les colonnes viennent
 // du pack CC0 "Mini Arena" de Kenney.
 //
@@ -32,7 +34,7 @@ const Scene3D = (() => {
   let podiums = [];     // [{ group, topMat, light, color }]
   let hallSlots = [];   // positions [x, z] des lanternes de la salle
   let hallLanterns = []; // lanternes construites (allumées ou non)
-  let host = null;      // l'animateur : { group, uniforms, anim }
+  let host = null;      // l'animateur : { group, uniforms, anim } ou { group, mixer, actions, current, backAt }
   let hemi = null;
   let activeTeam = null;
   let ready = false;
@@ -177,7 +179,7 @@ const Scene3D = (() => {
   function updateLantern(now) {
     if (!lantern) return;
     const t = now / 1000;
-    let y = lantern.baseY + Math.sin(t * 1.6) * tileSize * 0.05;
+    let y = LANTERN_Y() + Math.sin(t * 1.6) * tileSize * 0.05;
     let rotY = t * 0.35;
     let offsetX = 0;
     let scale = 1;
@@ -210,9 +212,10 @@ const Scene3D = (() => {
       if (p >= 1) lantern.anim = null;
     }
 
-    lantern.group.position.set(LANTERN_X() + offsetX, y, -tileSize * 0.2);
+    lantern.group.position.set(offsetX, y, -tileSize * 0.2);
+    lantern.group.visible = !host;
     lantern.group.rotation.y = rotY;
-    lantern.group.scale.setScalar(scale);
+    lantern.group.scale.setScalar(scale * LANTERN_SCALE());
     lantern.glassMat.emissiveIntensity = glow;
     lantern.glassMat.opacity = opacity;
     lantern.light.intensity = Math.max(0.2, lightI);
@@ -220,12 +223,97 @@ const Scene3D = (() => {
 
   // ---------- L'animateur (modèle Meshy, animé en code) ----------
 
-  const LANTERN_X = () => (host ? tileSize * 0.55 : 0);
+  // L'animateur est au centre, en grand. La grande lanterne n'apparaît que
+  // s'il ne se charge pas ; sinon ce sont les lanternes des tables qui
+  // s'allument à la couleur de l'équipe qui joue.
+  const HOST_H = () => tileSize * 1.75;
+  const HOST_Z = () => -tileSize * 0.15;
+  const LANTERN_Y = () => lantern.baseY;
+  const LANTERN_SCALE = () => 1;
+
+  // Animations Meshy jouées pour chaque réaction du jeu. max = durée jouée
+  // au plus (en ms) avant de revenir à l'attente, pour les clips longs.
+  const HOST_CLIPS = {
+    idle: 'Idle',
+    talk: { clip: 'Talk_with_Hands_Open', max: 3000 },
+    hello: { clip: 'Wave_One_Hand', max: 3500 },
+    happy: { clip: 'Cheer_with_Both_Hands', max: 2900 },
+    sad: { clip: 'Motivational_Cheer', max: 3500 },
+    finale: { clip: 'Victory_Cheer', max: 9300 }
+  };
+
+  function loadGltf(pack, file) {
+    return new Promise((resolve, reject) => loader.load(PACKS[pack] + file, resolve, undefined, reject));
+  }
+
+  async function buildRiggedHost() {
+    const gltf = await loadGltf('host', 'presentateur-anime.glb');
+    const clips = {};
+    gltf.animations.forEach((c) => { clips[c.name] = c; });
+    if (!clips[HOST_CLIPS.idle]) throw new Error('animation Idle absente');
+    const model = gltf.scene;
+    const H = HOST_H();
+    const box = new THREE.Box3().setFromObject(model);
+    const size = new THREE.Vector3(); box.getSize(size);
+    const s = H / (size.y || 1);
+    model.traverse((c) => {
+      if (!c.isMesh) return;
+      c.castShadow = true;
+      c.frustumCulled = false;   // la boîte de base ne suit pas les bras
+    });
+    model.scale.setScalar(s);
+    model.position.y = -box.min.y * s;
+    const group = new THREE.Group();
+    group.add(model);
+    group.position.set(0, 0, HOST_Z());
+    scene.add(group);
+    const mixer = new THREE.AnimationMixer(model);
+    const actions = {};
+    Object.keys(clips).forEach((name) => { actions[name] = mixer.clipAction(clips[name]); });
+    const idle = actions[HOST_CLIPS.idle];
+    idle.play();
+    host = { group, mixer, actions, current: idle, backAt: 0, last: performance.now() };
+  }
+
+  function playHost(type) {
+    const def = HOST_CLIPS[type];
+    const next = def && host.actions[def.clip];
+    if (!next) return;
+    const now = performance.now();
+    next.reset();
+    next.setLoop(THREE.LoopOnce, 1);
+    next.clampWhenFinished = true;
+    next.enabled = true;
+    next.setEffectiveWeight(1);
+    next.play();
+    if (host.current !== next) next.crossFadeFrom(host.current, 0.3, false);
+    host.current = next;
+    host.backAt = now + Math.min(def.max, next.getClip().duration * 1000);
+  }
+
+  function updateRiggedHost(now) {
+    const dt = Math.min((now - host.last) / 1000, 0.1);
+    host.last = now;
+    const idle = host.actions[HOST_CLIPS.idle];
+    if (host.current !== idle && now >= host.backAt) {
+      idle.reset();
+      idle.setLoop(THREE.LoopRepeat, Infinity);
+      idle.enabled = true;
+      idle.setEffectiveWeight(1);
+      idle.play();
+      idle.crossFadeFrom(host.current, 0.4, false);
+      host.current = idle;
+    }
+    host.mixer.update(dt);
+  }
 
   async function buildHost() {
+    try { await buildRiggedHost(); return; } catch (err) {
+      console.warn('Scene3D: animateur animé non chargé, version simple utilisée', err);
+    }
     const src = await loadModel('host', 'presentateur.glb');
     const model = src.clone(true);
-    const H = tileSize * 1.75;
+    const H = HOST_H();
     const box = new THREE.Box3().setFromObject(model);
     const size = new THREE.Vector3(); box.getSize(size);
     const s = H / (size.y || 1);
@@ -251,15 +339,16 @@ const Scene3D = (() => {
     model.position.y = -box.min.y * s;
     const group = new THREE.Group();
     group.add(model);
-    group.position.set(-tileSize * 0.6, 0, -tileSize * 0.15);
+    group.position.set(0, 0, HOST_Z());
     scene.add(group);
     host = { group, uniforms, anim: null };
   }
 
   function updateHost(now) {
     if (!host) return;
+    if (host.mixer) { updateRiggedHost(now); return; }
     const t = now / 1000, u = host.uniforms;
-    let y = 0, rotY = 0.18 + Math.sin(t * 0.7) * 0.06, sc = 1;
+    let y = 0, rotY = Math.sin(t * 0.7) * 0.06, sc = 1;
     let bend = 0, side = Math.sin(t * 0.9) * 0.012, twist = Math.sin(t * 0.55) * 0.05;
     const breath = 1 + Math.sin(t * 2.2) * 0.008;
 
@@ -292,6 +381,7 @@ const Scene3D = (() => {
 
   const LIT_COLOR = new THREE.Color(0xffc94a);
   const OFF_COLOR = new THREE.Color(0x3a3448);
+  const WHITE = new THREE.Color(0xffffff);
 
   function setHallLanterns(goal, lit) {
     goal = Math.min(goal, hallSlots.length);
@@ -330,7 +420,7 @@ const Scene3D = (() => {
     });
   }
 
-  // ---------- Podiums des équipes ----------
+  // ---------- Tables des équipes (avec leur lanterne) ----------
 
   function buildPodium(x) {
     const group = new THREE.Group();
@@ -348,10 +438,16 @@ const Scene3D = (() => {
     const light = new THREE.PointLight(0xffffff, 0, tileSize * 2.5, 2);
     light.position.y = tileSize * 0.6;
     group.add(light);
-    group.position.set(x, 0, tileSize * 0.9);
+    // Lanterne posée sur la table : éteinte, elle s'allume à la couleur de
+    // l'équipe quand c'est son tour.
+    const lamp = buildLantern(0x3a3448, tileSize * 0.8, false);
+    scene.remove(lamp.group);
+    lamp.group.position.y = tileSize * 0.22;
+    group.add(lamp.group);
+    group.position.set(x, 0, tileSize * 0.2);
     group.visible = false;
     scene.add(group);
-    return { group, topMat, light, color: new THREE.Color(0xffffff) };
+    return { group, topMat, light, lamp, color: new THREE.Color(0xffffff) };
   }
 
   function updatePodiums(now) {
@@ -360,6 +456,13 @@ const Scene3D = (() => {
       const on = activeTeam === i;
       p.topMat.emissive.copy(p.color).multiplyScalar(on ? pulse : 0.12);
       p.light.intensity = on ? 1.4 * pulse : 0;
+      const g = p.lamp.glassMat;
+      g.color.copy(on ? p.color : OFF_COLOR);
+      g.emissive.copy(on ? p.color : OFF_COLOR);
+      g.emissiveIntensity = on ? 0.9 + pulse * 0.5 : 0.05;
+      p.lamp.flame.visible = on;
+      if (on) p.lamp.flameMat.color.copy(p.color).lerp(WHITE, 0.6);
+      p.lamp.group.position.y = tileSize * (0.22 + (on ? 0.03 + Math.sin(now / 400) * 0.03 : 0));
     });
   }
 
@@ -530,12 +633,14 @@ const Scene3D = (() => {
     setHallLanterns(goal, lit) { if (ready) setHallLanterns(goal, lit); },
     setColor(color) { if (ready) setLanternColor(color); },
 
-    // 'talk' (nouvelle question), 'happy' (bonne réponse), 'sad' (mauvaise), 'finale' (fin de partie)
+    // 'talk' (nouvelle question), 'hello' (début du match), 'happy' (bonne réponse),
+    // 'sad' (mauvaise), 'finale' (fin de partie)
     react(type) {
       if (!ready) return;
-      const durations = { talk: 400, happy: 900, sad: 600, finale: 1800 };
-      startAnim(type, durations[type] || 500);
-      if (host) host.anim = { type, start: performance.now(), duration: { talk: 700, happy: 1100, sad: 900, finale: 2200 }[type] || 600 };
+      const durations = { talk: 400, hello: 400, happy: 900, sad: 600, finale: 1800 };
+      startAnim(type === 'hello' ? 'talk' : type, durations[type] || 500);
+      if (host && host.mixer) playHost(type);
+      else if (host) host.anim = { type, start: performance.now(), duration: { talk: 700, happy: 1100, sad: 900, finale: 2200 }[type] || 600 };
     },
 
     show() { if (container) container.style.display = 'block'; onResize(); },
