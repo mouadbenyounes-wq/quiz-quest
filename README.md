@@ -60,5 +60,6 @@ Bouton **📺 Vue animateur** dans le menu ou la pause. Elle s'ouvre dans une no
 ## Crédits
 
 - Sol et colonnes : pack CC0 [Mini Arena de Kenney](https://kenney.nl) (`assets/kenney-mini-arena/`) ; éléments d'interface : Kenney UI RPG (`assets/kenney-ui-rpg/`).
-- Les lanternes sont construites en code dans `js/scene3d.js` (aucun personnage vivant n'est représenté).
+- Les lanternes sont construites en code dans `js/scene3d.js`.
+- L'animateur (`assets/presentateur/presentateur.glb`) a été créé avec Meshy AI (licence privée du compte) puis allégé (30 000 faces, texture couleur seule) ; il est animé en code.
 - Police : Press Start 2P, licence SIL OFL (`assets/fonts/`).

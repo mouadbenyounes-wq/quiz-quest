@@ -2,9 +2,12 @@
 // laquelle flotte la Lanterne du Savoir, qui pose les questions. Autour,
 // les lanternes de la salle s'allument une à une (objectif commun).
 //
-// Aucun personnage vivant n'est représenté : les lanternes sont construites
-// en code (formes géométriques) ; le sol et les colonnes viennent du pack
-// CC0 "Mini Arena" de Kenney.
+// À côté de la lanterne se tient l'animateur (assets/presentateur/), un
+// personnage en tenue traditionnelle créé avec Meshy AI. Il n'a pas de
+// squelette : il est animé en code (respiration, balancement, petits gestes
+// du buste). S'il ne se charge pas, la lanterne reste seule au centre.
+// Les lanternes sont construites en code ; le sol et les colonnes viennent
+// du pack CC0 "Mini Arena" de Kenney.
 //
 // Ce module ne connaît rien du quiz : game.js l'appelle pour changer la
 // couleur de la lanterne, la faire réagir, allumer le podium de l'équipe
@@ -16,7 +19,8 @@
 
 const Scene3D = (() => {
   const PACKS = {
-    arena: 'assets/kenney-mini-arena/'
+    arena: 'assets/kenney-mini-arena/',
+    host: 'assets/presentateur/'
   };
 
   const GOLD = 0xd4a63a;
@@ -28,6 +32,7 @@ const Scene3D = (() => {
   let podiums = [];     // [{ group, topMat, light, color }]
   let hallSlots = [];   // positions [x, z] des lanternes de la salle
   let hallLanterns = []; // lanternes construites (allumées ou non)
+  let host = null;      // l'animateur : { group, uniforms, anim }
   let hemi = null;
   let activeTeam = null;
   let ready = false;
@@ -205,12 +210,82 @@ const Scene3D = (() => {
       if (p >= 1) lantern.anim = null;
     }
 
-    lantern.group.position.set(offsetX, y, -tileSize * 0.2);
+    lantern.group.position.set(LANTERN_X() + offsetX, y, -tileSize * 0.2);
     lantern.group.rotation.y = rotY;
     lantern.group.scale.setScalar(scale);
     lantern.glassMat.emissiveIntensity = glow;
     lantern.glassMat.opacity = opacity;
     lantern.light.intensity = Math.max(0.2, lightI);
+  }
+
+  // ---------- L'animateur (modèle Meshy, animé en code) ----------
+
+  const LANTERN_X = () => (host ? tileSize * 0.55 : 0);
+
+  async function buildHost() {
+    const src = await loadModel('host', 'presentateur.glb');
+    const model = src.clone(true);
+    const H = tileSize * 1.75;
+    const box = new THREE.Box3().setFromObject(model);
+    const size = new THREE.Vector3(); box.getSize(size);
+    const s = H / (size.y || 1);
+    const uniforms = { uBend: { value: 0 }, uSide: { value: 0 }, uTwist: { value: 0 }, uY0: { value: box.min.y }, uH: { value: size.y || 1 } };
+    model.traverse((c) => {
+      if (!c.isMesh) return;
+      c.castShadow = true;
+      c.material = c.material.clone();
+      // Le haut du corps se penche et tourne un peu ; les pieds restent au sol.
+      c.material.onBeforeCompile = (sh) => {
+        Object.assign(sh.uniforms, uniforms);
+        sh.vertexShader = 'uniform float uBend, uSide, uTwist, uY0, uH;\n' + sh.vertexShader.replace('#include <begin_vertex>', `
+          vec3 transformed = vec3(position);
+          float hh = clamp((position.y - uY0) / uH, 0.0, 1.0);
+          float k = hh * hh;
+          float a = uTwist * k, ca = cos(a), sa = sin(a);
+          transformed.xz = mat2(ca, -sa, sa, ca) * transformed.xz;
+          transformed.z += uBend * k * uH;
+          transformed.x += uSide * k * uH;`);
+      };
+    });
+    model.scale.setScalar(s);
+    model.position.y = -box.min.y * s;
+    const group = new THREE.Group();
+    group.add(model);
+    group.position.set(-tileSize * 0.6, 0, -tileSize * 0.15);
+    scene.add(group);
+    host = { group, uniforms, anim: null };
+  }
+
+  function updateHost(now) {
+    if (!host) return;
+    const t = now / 1000, u = host.uniforms;
+    let y = 0, rotY = 0.18 + Math.sin(t * 0.7) * 0.06, sc = 1;
+    let bend = 0, side = Math.sin(t * 0.9) * 0.012, twist = Math.sin(t * 0.55) * 0.05;
+    const breath = 1 + Math.sin(t * 2.2) * 0.008;
+
+    const a = host.anim;
+    if (a) {
+      const p = Math.min((now - a.start) / a.duration, 1);
+      const bell = Math.sin(p * Math.PI);
+      if (a.type === 'talk') {
+        bend += bell * 0.05;                     // petit signe de tête vers le public
+      } else if (a.type === 'happy') {
+        y += Math.abs(Math.sin(p * Math.PI * 2)) * tileSize * 0.12 * (1 - p * 0.5);
+        twist += Math.sin(p * Math.PI * 4) * 0.12;
+      } else if (a.type === 'sad') {
+        bend += bell * 0.035;                    // « dommage… » : il se penche doucement
+        side += Math.sin(p * Math.PI * 4) * 0.02 * (1 - p);
+        sc -= bell * 0.02;
+      } else if (a.type === 'finale') {
+        y += Math.abs(Math.sin(p * Math.PI * 3)) * tileSize * 0.15;
+        rotY += p * Math.PI * 2;
+      }
+      if (p >= 1) host.anim = null;
+    }
+    host.group.position.y = y;
+    host.group.rotation.y = rotY;
+    host.group.scale.set(sc, sc * breath, sc);
+    u.uBend.value = bend; u.uSide.value = side; u.uTwist.value = twist;
   }
 
   // ---------- Lanternes de la salle (objectif commun) ----------
@@ -377,6 +452,7 @@ const Scene3D = (() => {
     const now = performance.now();
     lastTick = now;
     updateLantern(now);
+    updateHost(now);
     updatePodiums(now);
     updateHallLanterns(now);
     renderer.render(scene, camera);
@@ -427,6 +503,7 @@ const Scene3D = (() => {
         sun.shadow.camera.updateProjectionMatrix();
 
         lantern = buildLantern(0x4fc3f7);
+        try { await buildHost(); } catch (err) { console.warn('Scene3D: animateur non chargé, la lanterne reste seule', err); }
       } catch (err) {
         console.error('Scene3D: échec du chargement des modèles', err);
         return false;
@@ -458,6 +535,7 @@ const Scene3D = (() => {
       if (!ready) return;
       const durations = { talk: 400, happy: 900, sad: 600, finale: 1800 };
       startAnim(type, durations[type] || 500);
+      if (host) host.anim = { type, start: performance.now(), duration: { talk: 700, happy: 1100, sad: 900, finale: 2200 }[type] || 600 };
     },
 
     show() { if (container) container.style.display = 'block'; onResize(); },
