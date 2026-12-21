@@ -15,21 +15,36 @@ const SEEN_KEY = 'quizquest_seen_v1';     // questions déjà posées, pour vari
 
 const LEVELS = { petits: 'Petits (7-10 ans)', grands: 'Grands (11-15 ans)', mix: 'Mélange' };
 
+// « hidden » : banque d'un thème caché, absente de l'éditeur « Mes questions ».
 const BANK_INFO = {
-  petits:    { label: 'Petits (7-10 ans)', type: 'choix' },
-  grands:    { label: 'Grands (11-15 ans)', type: 'choix' },
-  vraifaux:  { label: 'Vrai ou Faux', type: 'vf' },
-  quisuisje: { label: 'Qui suis-je ?', type: 'qsj' },
-  youssouf:     { label: 'Youssouf', type: 'choix' },
-  youssouf_vf:  { label: 'Youssouf : Vrai ou Faux', type: 'vf' },
-  youssouf_qsj: { label: 'Youssouf : Qui suis-je ?', type: 'qsj' }
+  ramadan_petits: { label: 'Ramadan : Petits (7-10 ans)', type: 'choix' },
+  ramadan_grands: { label: 'Ramadan : Grands (11-15 ans)', type: 'choix' },
+  ramadan_vf:     { label: 'Ramadan : Vrai ou Faux', type: 'vf' },
+  ramadan_qsj:    { label: 'Ramadan : Qui suis-je ?', type: 'qsj' },
+  petits:    { label: 'Petits (7-10 ans)', type: 'choix', hidden: true },
+  grands:    { label: 'Grands (11-15 ans)', type: 'choix', hidden: true },
+  vraifaux:  { label: 'Vrai ou Faux', type: 'vf', hidden: true },
+  quisuisje: { label: 'Qui suis-je ?', type: 'qsj', hidden: true },
+  youssouf:     { label: 'Youssouf', type: 'choix', hidden: true },
+  youssouf_vf:  { label: 'Youssouf : Vrai ou Faux', type: 'vf', hidden: true },
+  youssouf_qsj: { label: 'Youssouf : Qui suis-je ?', type: 'qsj', hidden: true }
 };
 
-// Thème du match. « banks » remplace les banques habituelles : un thème a un seul niveau.
+// Thème du match. « banks » remplace les banques habituelles ; avec « levels »,
+// le thème garde les niveaux Petits / Grands (sinon il n'a qu'un seul niveau).
+// « hidden » : thème gardé dans les fichiers mais absent du menu. Pour le
+// remettre, il suffit d'enlever « hidden: true ».
 const THEMES = {
-  general:  { label: '🌙 Religion (général)' },
+  ramadan: {
+    label: '🌙 Ramadan',
+    hint: "Le Ramadan, le jeûne et le Coran, d'après le Coran et des hadiths authentiques.",
+    levels: { petits: 'ramadan_petits', grands: 'ramadan_grands' },
+    banks: { vraifaux: 'ramadan_vf', quisuisje: 'ramadan_qsj' }
+  },
+  general:  { label: '🕌 Religion (général)', hidden: true },
   youssouf: {
     label: '⭐ Histoire de Youssouf',
+    hidden: true,
     story: true, // chaque manche suit l'ordre des questions dans le fichier
     hint: "Niveau moyen à difficile, pour adolescents. Uniquement d'après le Coran : les questions suivent l'ordre de l'histoire, avec le verset après chaque réponse.",
     banks: { vraifaux: 'youssouf_vf', quisuisje: 'youssouf_qsj', player: 'youssouf', level: 'youssouf' }
@@ -71,7 +86,7 @@ const CHEERS = ['Bravo', 'MachaAllah', 'Excellent', 'Super', 'Bien joué'];
 function defaultSetup() {
   return {
     teams: CONFIG.TEAM_DEFAULT_NAMES.map((name) => ({ name, players: [] })),
-    theme: 'general',
+    theme: 'ramadan',
     level: 'mix',
     perTeam: CONFIG.TEAM_QUESTIONS_OPTIONS[1],
     timeMode: 'normal',
@@ -84,7 +99,7 @@ function loadSetup() {
     const saved = JSON.parse(localStorage.getItem(SETUP_KEY));
     if (saved && saved.teams && saved.teams.length === 2) {
       const d = defaultSetup();
-      return { ...d, ...saved, theme: THEMES[saved.theme] ? saved.theme : d.theme, rounds: { ...d.rounds, ...saved.rounds } };
+      return { ...d, ...saved, theme: THEMES[saved.theme] && !THEMES[saved.theme].hidden ? saved.theme : d.theme, rounds: { ...d.rounds, ...saved.rounds } };
     }
   } catch (e) { /* réglages illisibles : on repart des valeurs par défaut */ }
   return defaultSetup();
@@ -150,7 +165,7 @@ const state = {
   timerHandle: null,
   paused: false,
   confirmQuit: false,
-  editorBank: 'petits',
+  editorBank: 'ramadan_petits',
   editorMsg: null,
   focusAfterRender: null
 };
@@ -256,15 +271,16 @@ function defaultLevel() {
 
 function bankFor(round, players) {
   const theme = THEMES[state.match.theme];
-  if (theme && theme.banks) return theme.banks[round.bank];
+  if (theme && theme.banks && !theme.levels) return theme.banks[round.bank];
+  const byLevel = (lvl) => (theme && theme.levels ? theme.levels[lvl] : lvl);
   if (round.bank === 'player' || round.bank === 'level') {
     const levels = players.filter(Boolean).map((p) => p.level);
-    if (round.bank === 'player' && levels.length) return levels[0];
+    if (round.bank === 'player' && levels.length) return byLevel(levels[0]);
     // Buzzer : si les deux joueurs n'ont pas le même niveau, on prend le plus facile.
-    if (levels.length) return levels.includes('petits') ? 'petits' : 'grands';
-    return defaultLevel();
+    if (levels.length) return byLevel(levels.includes('petits') ? 'petits' : 'grands');
+    return byLevel(defaultLevel());
   }
-  return round.bank;
+  return (theme && theme.banks && theme.banks[round.bank]) || round.bank;
 }
 
 // ---------- Déroulement du match ----------
@@ -769,11 +785,12 @@ function renderMenu() {
       <div class="time-mode-select">
         <p class="field-label">Thème</p>
         <div class="menu-toggle-row">
-          ${Object.entries(THEMES).map(([k, t]) => toggleBtn('set-theme', `data-theme="${k}"`, s.theme === k, t.label)).join('')}
+          ${Object.entries(THEMES).filter(([, t]) => !t.hidden).map(([k, t]) => toggleBtn('set-theme', `data-theme="${k}"`, s.theme === k, t.label)).join('')}
         </div>
       </div>
 
-      ${THEMES[s.theme].banks ? `<p class="hint theme-hint">${THEMES[s.theme].hint}</p>` : `<div class="time-mode-select">
+      ${THEMES[s.theme].hint ? `<p class="hint theme-hint">${THEMES[s.theme].hint}</p>` : ''}
+      ${THEMES[s.theme].banks && !THEMES[s.theme].levels ? '' : `<div class="time-mode-select">
         <p class="field-label">Niveau des questions <span class="hint">(quand aucun prénom n'est indiqué)</span></p>
         <div class="menu-toggle-row">
           ${Object.entries(LEVELS).map(([k, l]) => toggleBtn('set-level', `data-level="${k}"`, s.level === k, l)).join('')}
@@ -1046,7 +1063,7 @@ function renderEditor() {
     </div>
     <div class="menu-panel">
       <div class="menu-toggle-row">
-        ${Object.entries(BANK_INFO).map(([k, b]) => toggleBtn('editor-bank', `data-bank="${k}"`, k === key, b.label)).join('')}
+        ${Object.entries(BANK_INFO).filter(([, b]) => !b.hidden).map(([k, b]) => toggleBtn('editor-bank', `data-bank="${k}"`, k === key, b.label)).join('')}
       </div>
       <p class="hint editor-count">${builtIn} questions intégrées · ${custom.length} ajoutée${custom.length > 1 ? 's' : ''} par toi</p>
 
