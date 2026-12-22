@@ -35,7 +35,7 @@ On ne perd jamais de points. Chaque équipe a un **joker 50/50** pour tout le ma
 
 ## Clavier
 
-`1`–`4` répondre A à D · `Entrée` suivant · `T` +10 secondes · `I` indice · `J` joker 50/50 · `A` / `L` buzzer équipe 1 / équipe 2 · `S` passer la question · `Z` annuler · `F` plein écran · `P` ou `Échap` pause
+`1`–`4` répondre A à D · `Entrée` suivant · `T` +10 secondes · `I` indice · `J` joker 50/50 · `A` / `L` buzzer équipe 1 / équipe 2 · `S` passer la question · `Z` annuler · `R` relire la question · `V` couper/remettre la voix · `F` plein écran · `P` ou `Échap` pause
 
 **Annuler** (`Z`) revient en arrière sur la question en cours : mauvais clic, mauvais buzz, joker… **Passer** (`S`) affiche la réponse sans donner de points, par exemple si personne ne buzze.
 
@@ -63,4 +63,5 @@ Bouton **📺 Vue animateur** dans le menu ou la pause. Elle s'ouvre dans une no
 - Sol et colonnes : pack CC0 [Mini Arena de Kenney](https://kenney.nl) (`assets/kenney-mini-arena/`) ; éléments d'interface : Kenney UI RPG (`assets/kenney-ui-rpg/`).
 - Les lanternes sont construites en code dans `js/scene3d.js`.
 - L'animateur a été créé avec Meshy AI (licence privée du compte) puis allégé (30 000 faces, texture couleur seule). `assets/presentateur/presentateur-anime.glb` a un squelette et 6 animations Meshy (attente, parole, salut, applaudissements, encouragement, victoire) ; `presentateur.glb`, sans squelette et animé en code, sert de secours si le premier ne se charge pas.
+- La voix du présentateur (thème Ramadan) a été générée avec ElevenLabs, voix « Mohammed – Deep Arabic Narrator » : un MP3 par question, par indice et par petite phrase, dans `assets/voix/`. Les mots arabes y sont écrits en arabe avec le tachkil pour être bien prononcés. `js/data/voix.js` relie chaque texte à son fichier ; une question sans fichier (ajoutée dans l'éditeur) est simplement affichée, sans voix.
 - Police : Press Start 2P, licence SIL OFL (`assets/fonts/`).

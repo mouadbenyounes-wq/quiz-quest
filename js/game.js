@@ -331,6 +331,9 @@ function showRoundIntro() {
     Scene3D.react(state.match.r === 0 ? 'hello' : 'talk');
   }
   SoundEngine.levelUp();
+  const m = state.match;
+  if (m.r === 0) { if (m.theme === 'ramadan') Voice.say('hello', 700); else Voice.stop(); }
+  else Voice.say('round_' + m.rounds[m.r], 700);
   render();
 }
 
@@ -368,6 +371,7 @@ function startQuestion() {
   }
 
   m.question = pickQuestion(bankFor(round, m.players));
+  Voice.sayText(m.question.clues ? m.question.clues[0] : m.question.question, 300);
 
   if (Scene3D.isReady()) {
     Scene3D.setColor(round.color);
@@ -472,6 +476,7 @@ function answer(index) {
       setTimeout(() => SoundEngine.lantern(), 350);
     }
     if (Scene3D.isReady()) Scene3D.react('happy');
+    Voice.say('correct_' + (1 + Math.floor(Math.random() * 3)), 700);
     reveal();
     return;
   }
@@ -495,11 +500,13 @@ function answer(index) {
     const other = m.teams[1 - m.answering];
     m.message = { type: 'ko', text: `${timeout ? 'Temps écoulé' : 'Presque'} ! La main passe à ${other.name}…` };
     if (Scene3D.isReady()) Scene3D.setActiveTeam(null);
+    Voice.say('missed', 600);
     render();
     return;
   }
 
   m.message = { type: 'learn', text: 'Pas grave, on apprend ensemble !' };
+  Voice.say('learn', 600);
   reveal();
 }
 
@@ -510,6 +517,7 @@ function skipQuestion() {
   remember();
   m.lastSelected = null;
   m.message = { type: 'learn', text: 'On passe : voici la réponse !' };
+  Voice.stop();
   reveal();
 }
 
@@ -536,6 +544,7 @@ function onTimeUp() {
   m.timedOut = true;
   m.message = { type: 'ko', text: '⏱ Temps écoulé ! +10 s pour laisser un peu de temps, ou Continuer.' };
   SoundEngine.wrong();
+  Voice.say('timeup', 500);
   render();
 }
 
@@ -590,6 +599,7 @@ function showResult() {
   state.screen = 'result';
   localStorage.removeItem(MATCH_KEY);
   SoundEngine.victory();
+  Voice.say('end', 2500);
   if (Scene3D.isReady()) {
     Scene3D.setActiveTeam(null);
     Scene3D.react('finale');
@@ -603,6 +613,7 @@ function nextClue() {
   if (m.cluesShown >= m.question.clues.length) return;
   remember();
   m.cluesShown++;
+  Voice.sayText(m.question.clues[m.cluesShown - 1]);
   if (Scene3D.isReady()) Scene3D.react('talk');
   render();
 }
@@ -692,13 +703,14 @@ function togglePause() {
   if (!isPlaying()) return;
   state.paused = !state.paused;
   state.confirmQuit = false;
-  if (state.paused) stopTimer();
+  if (state.paused) { stopTimer(); Voice.stop(); }
   render();
   if (!state.paused) runTimer();
 }
 
 function quitToMenu() {
   stopTimer();
+  Voice.stop();
   if (isPlaying()) saveMatch(); // on pourra le reprendre depuis le menu
   state.paused = false;
   state.confirmQuit = false;
@@ -1008,6 +1020,7 @@ function renderPause() {
           <button data-action="set-time" data-mode="fast" class="mode-btn ${s.timeMode === 'fast' ? 'active' : ''}">${CONFIG.FAST_QUESTION_TIME}s</button>
         </div>
         <button class="btn-secondary" data-action="toggle-sound">${SoundEngine.isMuted() ? '🔇 Son coupé' : '🔊 Son activé'}</button>
+        <button class="btn-secondary" data-action="toggle-voice">${Voice.isOff() ? '🤐 Voix du présentateur coupée' : '🗣️ Voix du présentateur activée'} (V)</button>
         <button class="btn-secondary" data-action="open-presenter">📺 Vue animateur</button>
         ${state.confirmQuit
           ? `<p class="quit-confirm">Quitter ? Tu pourras reprendre ce match depuis le menu.</p>
@@ -1225,7 +1238,8 @@ function handleAction(action, data) {
     case 'cancel-quit': state.confirmQuit = false; render(); break;
     case 'quit':
     case 'to-menu': quitToMenu(); break;
-    case 'toggle-sound': SoundEngine.toggleMute(); updateMuteBtn(); render(); break;
+    case 'toggle-sound': SoundEngine.toggleMute(); updateMuteBtn(); if (SoundEngine.isMuted()) Voice.stop(); render(); break;
+    case 'toggle-voice': Voice.toggle(); render(); break;
 
     case 'set-theme': s.theme = data.theme; saveSetup(); render(); break;
     case 'set-level': s.level = data.level; saveSetup(); render(); break;
@@ -1309,6 +1323,7 @@ document.addEventListener('keydown', (e) => {
   const key = e.key.toLowerCase();
   if (key === 'f') { toggleFullscreen(); return; }
   if ((key === 'escape' || key === 'p') && isPlaying()) { togglePause(); return; }
+  if (key === 'v' && isPlaying()) { Voice.toggle(); render(); return; }
   if (state.paused) return;
 
   if (key === 'enter' || key === ' ') {
@@ -1323,6 +1338,7 @@ document.addEventListener('keydown', (e) => {
   else if (key === 'j') useJoker(null);
   else if (key === 's') skipQuestion();
   else if (key === 'z') undo();
+  else if (key === 'r') Voice.replay();
   else if (CONFIG.BUZZER_KEYS.includes(key)) buzz(CONFIG.BUZZER_KEYS.indexOf(key));
 });
 
@@ -1333,6 +1349,7 @@ function updateMuteBtn() {
 muteBtn.addEventListener('click', () => {
   SoundEngine.toggleMute();
   updateMuteBtn();
+  if (SoundEngine.isMuted()) Voice.stop();
   if (!SoundEngine.isMuted()) SoundEngine.click();
 });
 updateMuteBtn();
