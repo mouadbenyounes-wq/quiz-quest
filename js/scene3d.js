@@ -228,9 +228,11 @@ const Scene3D = (() => {
   // s'allument à la couleur de l'équipe qui joue.
   const HOST_H = () => tileSize * 1.75;
   const HOST_Z = () => -tileSize * 0.15;
-  // Assis, il est plus grand (taille debout) et posé sur une petite estrade,
-  // pour que son visage reste au-dessus des panneaux du jeu.
-  const SEATED_H = () => tileSize * 2.15;
+  // Il est debout sur une petite estrade ; avec ?pose=assis dans l'adresse,
+  // il est assis dans son fauteuil (plus grand, pour que son visage reste
+  // au-dessus des panneaux du jeu).
+  const SEATED = new URLSearchParams(location.search).get('pose') === 'assis';
+  const SEATED_H = () => tileSize * (SEATED ? 2.15 : 1.75);
   const DAIS_H = () => tileSize * 0.22;
   const LANTERN_Y = () => lantern.baseY;
   const LANTERN_SCALE = () => 1;
@@ -240,9 +242,18 @@ const Scene3D = (() => {
   let talking = false;
   const NOD = new THREE.Euler(), NODQ = new THREE.Quaternion(), QA = new THREE.Quaternion(), QB = new THREE.Quaternion();
 
-  // Il est assis sur sa chaise : toutes les animations sont faites assis.
   // Quand une réaction a plusieurs clips, on en tire un au hasard.
-  const HOST_CLIPS = {
+  // Debout : animations Meshy de la bibliothèque (sans parchemin).
+  const STANDING_CLIPS = {
+    idle: 'Idle',
+    talk: { clip: 'Talk_with_Hands_Open', max: 3000 },
+    hello: { clip: 'Wave_One_Hand', max: 3500 },
+    happy: { clip: ['Cheer_with_Both_Hands', 'Motivational_Cheer'], max: 2900 },
+    sad: { clip: 'Shrug', max: 2000 },
+    finale: { clip: 'Victory_Cheer', max: 9300 }
+  };
+  // Assis : toutes les animations sont faites assis.
+  const SEATED_CLIPS = {
     idle: 'Assis_attente',
     talk: { clip: 'Assis_parler', max: 3000 },
     hello: { clip: 'Assis_saluer', max: 2970 },
@@ -251,15 +262,17 @@ const Scene3D = (() => {
     sad: { clip: ['Assis_dommage_tete', 'Assis_dommage_bras', 'Assis_hausser_epaules'], max: 2970 },
     finale: { clip: 'Assis_victoire', max: 2970 }
   };
+  const HOST_CLIPS = SEATED ? SEATED_CLIPS : STANDING_CLIPS;
   // Gestes joués en boucle quand il parle (questions, accueil, annonces…).
-  const TALK_CLIPS = ['Assis_parler', 'Sitting_Answering_Questions'];
+  const TALK_CLIPS = SEATED ? ['Assis_parler', 'Sitting_Answering_Questions']
+    : ['Talk_with_Hands_Open', 'Talk_Passionately', 'Talk_with_Left_Hand_Raised', 'Talk_with_Right_Hand_Open'];
 
   function loadGltf(pack, file) {
     return new Promise((resolve, reject) => loader.load(PACKS[pack] + file, resolve, undefined, reject));
   }
 
   async function buildRiggedHost() {
-    const gltf = await loadGltf('host', 'presentateur-anime.glb');
+    const gltf = await loadGltf('host', SEATED ? 'presentateur-anime.glb' : 'presentateur-debout.glb');
     const clips = {};
     gltf.animations.forEach((c) => { clips[c.name] = c; });
     if (!clips[HOST_CLIPS.idle]) throw new Error('animation assise absente');
@@ -313,7 +326,7 @@ const Scene3D = (() => {
     // Bras gauche / droit, pour poser les mains sur les genoux quand il attend.
     host.arms = [];
     host.H = H;
-    host.lapW = 1;
+    host.lapW = SEATED ? 1 : 0;
     [['Left', 1], ['Right', -1]].forEach(([side, sx]) => {
       const arm = {};
       model.traverse((c) => {
@@ -332,7 +345,7 @@ const Scene3D = (() => {
     // la chaise se place d'après la pose assise (la tête est mesurée avant)
     mixer.update(0);
     group.updateMatrixWorld(true);
-    host.chair = buildChair(model, group, H);
+    host.chair = buildChair(model, group, H, SEATED);
   }
 
   // ---------- Chaise ----------
@@ -341,17 +354,18 @@ const Scene3D = (() => {
   // unités de H, sa taille, depuis le centre de ses pieds) : l'assise est
   // juste sous lui, le dossier derrière son dos et sa tête, et les accoudoirs
   // en dehors de ses gestes, pour que rien ne le traverse.
-  function buildChair(model, group, H) {
+  function buildChair(model, group, H, withChair) {
     const wood = new THREE.MeshStandardMaterial({ color: 0x6b3d1e, roughness: 0.55 });
     const dark = new THREE.MeshStandardMaterial({ color: 0x4a2812, roughness: 0.6 });
     const gold = new THREE.MeshStandardMaterial({ color: 0xd4a23a, metalness: 0.65, roughness: 0.3 });
     const velvet = new THREE.MeshStandardMaterial({ color: 0x8a1f2c, roughness: 0.85 });
     const rugMat = new THREE.MeshStandardMaterial({ color: 0x1f6b45, roughness: 0.9 });
     const chair = new THREE.Group();
+    const seat = new THREE.Group();   // le fauteuil ; l'estrade va directement dans chair
     const add = (geo, mat, x, y, z) => {
       const m = new THREE.Mesh(geo, mat);
       m.position.set(x * H, y * H, z * H); m.castShadow = true; m.receiveShadow = true;
-      chair.add(m); return m;
+      seat.add(m); return m;
     };
     const box = (w, h, d, mat, x, y, z) => add(new THREE.BoxGeometry(w * H, h * H, d * H), mat, x, y, z);
     const ball = (r, mat, x, y, z) => add(new THREE.SphereGeometry(r * H, 12, 10), mat, x, y, z);
@@ -407,7 +421,8 @@ const Scene3D = (() => {
 
     // estrade ronde sous le fauteuil, avec un tapis vert bordé d'or
     const dh = group.position.y;
-    const cz = -0.06;
+    const cz = withChair ? -0.06 : 0;
+    if (withChair) chair.add(seat);
     const dais = new THREE.Mesh(new THREE.CylinderGeometry(H * 0.38, H * 0.41, dh, 28),
       new THREE.MeshStandardMaterial({ color: 0xe9dcc0, roughness: 0.8 }));
     dais.position.set(0, -dh / 2, cz * H); dais.receiveShadow = true; dais.castShadow = true;

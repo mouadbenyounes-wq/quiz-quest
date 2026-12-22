@@ -1248,8 +1248,12 @@ h1, h2 {
 .team-result-msg { font-size: 1.2rem; line-height: 1.5; }
 
 @media (max-width: 760px) {
-  .team-top { grid-template-columns: 1fr 1fr; }
+  /* La question passe au-dessus ; les deux équipes restent dans les coins,
+     de même largeur, pour laisser le présentateur visible au milieu. */
+  .team-top { grid-template-columns: 165px 1fr 165px; }
   .team-center { grid-column: 1 / -1; order: -1; }
+  .team-top > .team-card:first-child { grid-column: 1; }
+  .team-top > .team-card:last-child { grid-column: 3; }
   .team-setup-row, .menu-two-cols { grid-template-columns: 1fr; }
 }
 
