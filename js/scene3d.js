@@ -286,7 +286,23 @@ const Scene3D = (() => {
     idle.play();
     let head = null;
     model.traverse((c) => { if (c.isBone && /Head$/.test(c.name)) head = c; });
-    host = { group, mixer, actions, current: idle, backAt: 0, last: performance.now(), head, face: 0, headRel: new THREE.Quaternion() };
+    // Pose de repos (bras tendus, poignets droits) des poignets et des pouces,
+    // lue dans le squelette : les animations générées les tordent trop.
+    const wrists = [];
+    model.traverse((c) => {
+      if (!c.isSkinnedMesh || wrists.length) return;
+      const sk = c.skeleton, world = {};
+      sk.bones.forEach((b, i) => { world[b.name] = new THREE.Matrix4().copy(sk.boneInverses[i]).invert(); });
+      sk.bones.forEach((b) => {
+        const m = /(Left|Right)Hand$/.test(b.name) ? 28 : /(Left|Right)HandThumb1$/.test(b.name) ? 20 : 0;
+        if (!m || !b.parent || !world[b.parent.name]) return;
+        const q = new THREE.Quaternion();
+        new THREE.Matrix4().copy(world[b.parent.name]).invert().multiply(world[b.name])
+          .decompose(new THREE.Vector3(), q, new THREE.Vector3());
+        wrists.push({ bone: b, rest: q, max: m * Math.PI / 180 });
+      });
+    });
+    host = { group, mixer, actions, current: idle, backAt: 0, last: performance.now(), head, face: 0, headRel: new THREE.Quaternion(), wrists };
     if (head) {
       // orientation de la tête dans la pose de base, par rapport au personnage
       group.updateMatrixWorld(true);
@@ -294,10 +310,22 @@ const Scene3D = (() => {
       head.getWorldQuaternion(host.headRel);
       host.headRel.premultiply(gq.invert());
     }
-    model.traverse((c) => {
-      if (!c.isBone) return;
-      if (/LeftHandMiddle1$/.test(c.name)) host.handL = c;
-      if (/RightHandMiddle1$/.test(c.name)) host.handR = c;
+    // Bras gauche / droit, pour poser les mains sur les genoux quand il attend.
+    host.arms = [];
+    host.H = H;
+    host.lapW = 1;
+    [['Left', 1], ['Right', -1]].forEach(([side, sx]) => {
+      const arm = {};
+      model.traverse((c) => {
+        if (!c.isBone) return;
+        if (c.name.endsWith(side + 'Arm')) arm.upper = c;
+        if (c.name.endsWith(side + 'ForeArm')) arm.fore = c;
+        if (c.name.endsWith(side + 'HandMiddle1')) arm.tip = c;
+        if (c.name.endsWith(side + 'Hand')) arm.hand = c;
+        if (c.name.endsWith(side + 'HandIndex1')) arm.index = c;
+        if (c.name.endsWith(side + 'HandPinky1')) arm.pinky = c;
+      });
+      if (arm.upper && arm.fore && arm.tip && arm.hand && arm.index && arm.pinky) { arm.sx = sx; host.arms.push(arm); }
     });
     host.scale = s;
     host.talkClip = TALK_CLIPS[0];
@@ -411,6 +439,66 @@ const Scene3D = (() => {
     host.backAt = now + Math.min(def.max, next.getClip().duration * 1000);
   }
 
+  // Mains posées sur les genoux : petit IK (CCD) sur le bras et l'avant-bras,
+  // mélangé à l'animation avec le poids w. Cibles en unités de H, depuis ses pieds.
+  const LAP_CLIPS = ['Assis_attente', 'Assis_dommage_tete'];
+  const LAP_T = { x: 0.115, y: 0.275, z: 0.175 };
+  const IK_P = new THREE.Vector3(), IK_E = new THREE.Vector3(), IK_T = new THREE.Vector3();
+  const IK_A = new THREE.Vector3(), IK_B = new THREE.Vector3();
+  const IK_Q = new THREE.Quaternion(), IK_W = new THREE.Quaternion(), IK_PQ = new THREE.Quaternion();
+  function handsOnLap(w) {
+    const H = host.H;
+    for (const arm of host.arms) {
+      const t = Math.sin(performance.now() / 1700 + arm.sx) * 0.004;   // il respire
+      IK_T.set(arm.sx * LAP_T.x * H, (LAP_T.y + t) * H, LAP_T.z * H);
+      host.group.localToWorld(IK_T);
+      const anim = [arm.upper.quaternion.clone(), arm.fore.quaternion.clone()];
+      for (let it = 0; it < 6; it++) {
+        for (const b of [arm.fore, arm.upper]) {
+          b.updateMatrixWorld(true);
+          arm.tip.updateMatrixWorld(true);
+          b.getWorldPosition(IK_P);
+          arm.tip.getWorldPosition(IK_E);
+          IK_A.subVectors(IK_E, IK_P).normalize();
+          IK_B.subVectors(IK_T, IK_P).normalize();
+          IK_Q.setFromUnitVectors(IK_A, IK_B);
+          b.getWorldQuaternion(IK_W);
+          b.parent.getWorldQuaternion(IK_PQ);
+          b.quaternion.copy(IK_PQ.invert().multiply(IK_Q).multiply(IK_W));
+        }
+      }
+      arm.upper.quaternion.copy(anim[0].slerp(arm.upper.quaternion, w));
+      arm.fore.quaternion.copy(anim[1].slerp(arm.fore.quaternion, w));
+      // main à plat : doigts vers l'avant (un peu vers le bas), paume vers le bas
+      arm.hand.updateMatrixWorld(true);
+      [arm.tip, arm.index, arm.pinky].forEach((b) => b.updateMatrixWorld(true));
+      arm.hand.getWorldPosition(IK_P);
+      arm.tip.getWorldPosition(IK_E);
+      const f0 = IK_A.subVectors(IK_E, IK_P).normalize();
+      arm.index.getWorldPosition(IK_E);
+      arm.pinky.getWorldPosition(IK_T);
+      const a0 = IK_B.subVectors(IK_T, IK_E);
+      frame(M0, f0, a0);
+      host.group.getWorldQuaternion(IK_Q);
+      F1.set(0, -0.35, 1).normalize().applyQuaternion(IK_Q);
+      A1.set(arm.sx, 0, 0).applyQuaternion(IK_Q);
+      frame(M1, F1, A1);
+      IK_Q.setFromRotationMatrix(M1.multiply(M0.transpose()));
+      arm.hand.getWorldQuaternion(IK_W);
+      arm.hand.parent.getWorldQuaternion(IK_PQ);
+      const flat = IK_PQ.invert().multiply(IK_Q).multiply(IK_W);
+      arm.hand.quaternion.slerp(flat, w);
+    }
+  }
+  const M0 = new THREE.Matrix4(), M1 = new THREE.Matrix4();
+  const F1 = new THREE.Vector3(), A1 = new THREE.Vector3(), FR_U = new THREE.Vector3(), FR_N = new THREE.Vector3();
+  // repère orthonormé (f, a sans sa part le long de f, f × a) dans les colonnes de m
+  function frame(m, f, a) {
+    FR_U.copy(a).addScaledVector(f, -a.dot(f)).normalize();
+    FR_N.crossVectors(f, FR_U);
+    m.makeBasis(f, FR_U, FR_N);
+  }
+
   function fadeTo(action, dur) {
     action.reset();
     action.setLoop(THREE.LoopRepeat, Infinity);
@@ -431,6 +519,19 @@ const Scene3D = (() => {
       if (host.current !== rest) fadeTo(rest, 0.4);
     }
     host.mixer.update(dt);
+    // Quand il attend (ou secoue la tête), ses mains sont posées sur ses
+    // genoux, devant sa robe, au lieu d'être cachées dessous.
+    // Poignets et pouces : pas plus de 28° / 20° loin de la pose droite,
+    // sinon les mains paraissent tordues quand il les montre.
+    for (const w of host.wrists) {
+      const a = w.bone.quaternion.angleTo(w.rest);
+      if (a > w.max) w.bone.quaternion.copy(QB.copy(w.rest).slerp(w.bone.quaternion, w.max / a));
+    }
+    // Quand il attend (ou secoue la tête), ses mains sont posées à plat sur
+    // ses genoux, devant sa robe, au lieu d'être cachées dessous.
+    const lap = LAP_CLIPS.includes(host.current.getClip().name) ? 1 : 0;
+    host.lapW += (lap - host.lapW) * Math.min(1, dt * 5);
+    if (host.lapW > 0.01) handsOnLap(host.lapW);
     if (host.head) {
       const t = now / 1000;
       // Quand il parle, il regarde la salle (l'attente lui fait tourner la tête)
