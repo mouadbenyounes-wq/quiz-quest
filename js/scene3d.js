@@ -249,13 +249,9 @@ const Scene3D = (() => {
     // Bonne réponse : un geste « bravo » ; mauvaise : un geste « dommage ».
     happy: { clip: ['Assis_bravo_pouce', 'Assis_bravo_mains'], max: 2970 },
     sad: { clip: ['Assis_dommage_tete', 'Assis_dommage_bras', 'Assis_hausser_epaules'], max: 2970 },
-    finale: { clip: 'Assis_victoire', max: 2970 },
-    question: { clip: 'Assis_changer_parchemin', max: 2970 }
+    finale: { clip: 'Assis_victoire', max: 2970 }
   };
-  // Lecture d'une question : il tient le parchemin ouvert (on ne garde en
-  // boucle que le passage où ses mains sont levées, voir buildRiggedHost).
-  const READ_CLIP = 'Assis_lire_parchemin';
-  // Gestes joués en boucle quand il parle sans parchemin (accueil, annonces…).
+  // Gestes joués en boucle quand il parle (questions, accueil, annonces…).
   const TALK_CLIPS = ['Assis_parler', 'Sitting_Answering_Questions'];
 
   function loadGltf(pack, file) {
@@ -283,12 +279,6 @@ const Scene3D = (() => {
     group.add(model);
     group.position.set(0, DAIS_H(), HOST_Z());
     scene.add(group);
-    // Lecture : le clip lève d'abord les mains ; on ne garde en boucle que la
-    // partie où il tient le parchemin devant la poitrine.
-    if (clips[READ_CLIP]) {
-      const c = clips[READ_CLIP];
-      clips[READ_CLIP] = THREE.AnimationUtils.subclip(c, READ_CLIP, 30, Math.round(c.duration * 30), 30);
-    }
     const mixer = new THREE.AnimationMixer(model);
     const actions = {};
     Object.keys(clips).forEach((name) => { actions[name] = mixer.clipAction(clips[name]); });
@@ -311,9 +301,6 @@ const Scene3D = (() => {
     });
     host.scale = s;
     host.talkClip = TALK_CLIPS[0];
-    host.scrollMode = false;
-    model.traverse((c) => { if (c.isBone && /Hips$/.test(c.name)) host.hips = c; });
-    if (host.handL && host.handR && host.hips) host.scroll = buildScroll(H);
     // la chaise se place d'après la pose assise (la tête est mesurée avant)
     mixer.update(0);
     group.updateMatrixWorld(true);
@@ -413,16 +400,13 @@ const Scene3D = (() => {
   function updateRiggedHost(now) {
     const dt = Math.min((now - host.last) / 1000, 0.1);
     host.last = now;
-    // Pose de repos : parchemin ouvert pendant une question, gestes de parole
-    // quand il parle, sinon l'attente.
+    // Pose de repos : gestes de parole quand il parle, sinon l'attente.
     if (now >= host.backAt) {
       let rest = host.actions[HOST_CLIPS.idle];
-      if (host.scrollMode && host.actions[READ_CLIP]) rest = host.actions[READ_CLIP];
-      else if (talking && host.actions[host.talkClip]) rest = host.actions[host.talkClip];
+      if (talking && host.actions[host.talkClip]) rest = host.actions[host.talkClip];
       if (host.current !== rest) fadeTo(rest, 0.4);
     }
     host.mixer.update(dt);
-    if (host.scroll) updateScroll(now);
     if (host.head) {
       const t = now / 1000;
       // Quand il parle, il regarde la salle (l'attente lui fait tourner la tête)
@@ -436,134 +420,11 @@ const Scene3D = (() => {
         host.head.parent.updateWorldMatrix(true, false);
         host.head.parent.getWorldQuaternion(QB);
         QA.premultiply(QB.invert());
-        // avec le parchemin, il alterne entre le texte et la salle
-        const w = host.scrollMode ? 0.35 + 0.35 * Math.sin(t * 0.9) : 0.9;
-        host.head.quaternion.slerp(QA, host.face * w);
+        host.head.quaternion.slerp(QA, host.face * 0.9);
       }
     }
   }
 
-
-  // ---------- Parchemin ----------
-  // Dessiné ici (Meshy ne fait que le mouvement des bras). Assis, il tient le
-  // rouleau du haut à deux mains devant la poitrine et le papier pend dessous,
-  // tourné vers la salle. Quand il change de question, le papier s'enroule,
-  // un nouveau motif apparaît, puis il se déroule.
-  const SCROLL_SYMBOLS = ['☪', '؟', '★', '🏮', '۞'];
-  let scrollCount = 0;
-  const PW = 256, PH = 320;   // taille du dessin du papier
-
-  function drawParchment(ctx, W, H, n) {
-    const g = ctx.createLinearGradient(0, 0, W, 0);
-    g.addColorStop(0, '#d9be86'); g.addColorStop(0.15, '#f3e2b8');
-    g.addColorStop(0.85, '#f3e2b8'); g.addColorStop(1, '#d9be86');
-    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-    // taches légères de vieux papier
-    for (let i = 0; i < 18; i++) {
-      ctx.fillStyle = `rgba(150,110,50,${0.04 + ((i * 37 + n * 11) % 7) / 120})`;
-      ctx.beginPath();
-      ctx.arc(((i * 97 + n * 53) % W), ((i * 61 + n * 29) % H), 10 + (i * 13) % 30, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.strokeStyle = '#a0742f'; ctx.lineWidth = 6;
-    ctx.strokeRect(18, 14, W - 36, H - 28);
-    ctx.lineWidth = 2; ctx.strokeRect(28, 24, W - 56, H - 48);
-    ctx.fillStyle = '#7a4f1c';
-    ctx.font = `bold ${Math.round(Math.min(W, H) * 0.55)}px serif`;
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText(SCROLL_SYMBOLS[n % SCROLL_SYMBOLS.length], W / 2, H / 2 + 6);
-  }
-
-  function buildScroll(Hh) {
-    const canvas = document.createElement('canvas');
-    canvas.width = PW; canvas.height = PH;
-    const ctx = canvas.getContext('2d');
-    drawParchment(ctx, PW, PH, 0);
-    const tex = new THREE.CanvasTexture(canvas);
-    const w = 0.17 * Hh, h = 0.2 * Hh;
-    const paperGeo = new THREE.PlaneGeometry(w, h);
-    paperGeo.translate(0, -h / 2, 0);   // accroché par le haut
-    const paper = new THREE.Mesh(paperGeo,
-      new THREE.MeshStandardMaterial({ map: tex, side: THREE.DoubleSide, roughness: 0.9 }));
-    const wood = new THREE.MeshStandardMaterial({ color: 0x7a4a22, roughness: 0.6 });
-    const gold = new THREE.MeshStandardMaterial({ color: 0xd4a23a, metalness: 0.6, roughness: 0.35 });
-    const rollMat = new THREE.MeshStandardMaterial({ color: 0xe9d3a0, roughness: 0.9 });
-    const roller = () => {
-      const r = new THREE.Group();
-      const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.008 * Hh, 0.008 * Hh, w * 1.22, 10), wood);
-      const roll = new THREE.Mesh(new THREE.CylinderGeometry(0.014 * Hh, 0.014 * Hh, w, 14), rollMat);
-      r.add(rod, roll);
-      [1, -1].forEach((k) => {
-        const knob = new THREE.Mesh(new THREE.SphereGeometry(0.012 * Hh, 10, 8), gold);
-        knob.position.y = k * w * 0.63;
-        r.add(knob);
-      });
-      r.rotation.z = Math.PI / 2;      // couché, d'une main à l'autre
-      r.traverse((m) => { if (m.isMesh) m.castShadow = true; });
-      return r;
-    };
-    const group = new THREE.Group();
-    const top = roller(), bottom = roller();
-    group.add(paper, top, bottom);
-    group.visible = false;
-    scene.add(group);
-    return { group, paper, top, bottom, ctx, tex, h, Hh, swapped: true, show: 0, open: 1 };
-  }
-
-  const SC_L = new THREE.Vector3(), SC_R = new THREE.Vector3(), SC_H = new THREE.Vector3(),
-    SC_Y = new THREE.Vector3(0, 1, 0), SC_Z = new THREE.Vector3(), SC_T = new THREE.Vector3(),
-    SC_C = new THREE.Vector3(), SC_D = new THREE.Vector3();
-
-  function updateScroll(now) {
-    const sc = host.scroll;
-    const act = host.current;
-    const name = act.getClip().name;
-    const changing = name === HOST_CLIPS.question.clip;
-    const holding = host.scrollMode && (name === READ_CLIP || changing);
-    host.handL.getWorldPosition(SC_L);
-    host.handR.getWorldPosition(SC_R);
-    host.hips.getWorldPosition(SC_H);
-    // on ne le montre que mains levées devant la poitrine (pas posées sur les genoux)
-    const handsY = (SC_L.y + SC_R.y) / 2;
-    const up = handsY > SC_H.y + 0.12 * sc.Hh && SC_L.distanceTo(SC_R) < 0.3 * sc.Hh;
-    sc.show += ((holding && up ? 1 : 0) - sc.show) * 0.2;
-    sc.group.visible = sc.show > 0.05;
-    if (!sc.group.visible) return;
-    // Changement de question : enroulé à mi-clip (mains jointes), nouveau motif, déroulé.
-    let open = 1;
-    if (changing) {
-      const p = Math.min(1, act.time / act.getClip().duration);
-      open = Math.min(1, Math.abs(p - 0.42) * 3.2);
-      if (!sc.swapped && open < 0.08) {
-        scrollCount++;
-        drawParchment(sc.ctx, PW, PH, scrollCount);
-        sc.tex.needsUpdate = true;
-        sc.swapped = true;
-      }
-    }
-    sc.open += (open - sc.open) * 0.35;
-    const f = Math.max(0.02, sc.open);
-    sc.paper.scale.y = f;
-    sc.tex.repeat.set(1, f); sc.tex.offset.set(0, 1 - f);
-    sc.bottom.position.y = -sc.h * f;
-    // tourné vers la salle comme le personnage, un peu devant ses mains
-    host.group.getWorldQuaternion(sc.group.quaternion);
-    host.group.getWorldDirection(SC_Z);
-    sc.group.position.addVectors(SC_L, SC_R).multiplyScalar(0.5).addScaledVector(SC_Z, 0.035 * sc.Hh);
-    // il ne doit jamais cacher le visage : vu de la caméra, le haut reste sous le menton
-    if (host.head) {
-      SC_T.copy(sc.group.position).addScaledVector(SC_Y, 0.015 * sc.Hh).project(camera);
-      SC_C.set(0, 0.045, 0.2); host.head.localToWorld(SC_C);
-      const chinY = SC_C.project(camera).y;
-      if (SC_T.y > chinY) {
-        SC_D.copy(sc.group.position).project(camera);
-        SC_C.copy(sc.group.position); SC_C.y -= 1; SC_C.project(camera);
-        const perUnit = SC_D.y - SC_C.y;
-        if (perUnit > 1e-6) sc.group.position.y -= (SC_T.y - chinY) / perUnit;
-      }
-    }
-    sc.group.scale.setScalar(Math.min(1, sc.show * 1.2));
-  }
 
   async function buildHost() {
     try { await buildRiggedHost(); return; } catch (err) {
@@ -899,15 +760,13 @@ const Scene3D = (() => {
     // 'sad' (mauvaise), 'finale' (fin de partie)
     react(type) {
       if (!ready) return;
-      // 'question' : nouvelle question (il change de parchemin) ; 'clue' : nouvel indice.
+      // 'question' : nouvelle question ; 'clue' : nouvel indice.
       const lanternType = (type === 'hello' || type === 'question' || type === 'clue') ? 'talk' : type;
       const durations = { talk: 400, happy: 900, sad: 600, finale: 1800 };
       startAnim(lanternType, durations[lanternType] || 500);
       if (host && host.mixer) {
-        if (type === 'clue') return;            // il continue de lire son parchemin
-        if (type === 'question') { host.scrollMode = true; if (host.scroll) host.scroll.swapped = false; }
-        else if (type !== 'sad') host.scrollMode = false;
-        playHost(type);
+        if (type === 'clue') return;            // il continue de parler
+        playHost(type === 'question' ? 'talk' : type);
         return;
       }
       if (type === 'question' || type === 'clue') type = 'talk';
