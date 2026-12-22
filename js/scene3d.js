@@ -228,6 +228,10 @@ const Scene3D = (() => {
   // s'allument à la couleur de l'équipe qui joue.
   const HOST_H = () => tileSize * 1.75;
   const HOST_Z = () => -tileSize * 0.15;
+  // Assis, il est plus grand (taille debout) et posé sur une petite estrade,
+  // pour que son visage reste au-dessus des panneaux du jeu.
+  const SEATED_H = () => tileSize * 2.15;
+  const DAIS_H = () => tileSize * 0.22;
   const LANTERN_Y = () => lantern.baseY;
   const LANTERN_SCALE = () => 1;
 
@@ -236,19 +240,23 @@ const Scene3D = (() => {
   let talking = false;
   const NOD = new THREE.Euler(), NODQ = new THREE.Quaternion(), QA = new THREE.Quaternion(), QB = new THREE.Quaternion();
 
+  // Il est assis sur sa chaise : toutes les animations sont faites assis.
+  // Quand une réaction a plusieurs clips, on en tire un au hasard.
   const HOST_CLIPS = {
-    idle: 'Idle',
-    talk: { clip: 'Talk_with_Hands_Open', max: 3000 },
-    hello: { clip: 'Wave_One_Hand', max: 3500 },
-    happy: { clip: 'Cheer_with_Both_Hands', max: 2900 },
-    sad: { clip: 'Shrug', max: 2000 },
-    finale: { clip: 'Victory_Cheer', max: 9300 },
-    question: { clip: 'Changer_parchemin', max: 2970 }
+    idle: 'Assis_attente',
+    talk: { clip: 'Assis_parler', max: 3000 },
+    hello: { clip: 'Assis_saluer', max: 2970 },
+    // Bonne réponse : un geste « bravo » ; mauvaise : un geste « dommage ».
+    happy: { clip: ['Assis_bravo_pouce', 'Assis_bravo_mains'], max: 2970 },
+    sad: { clip: ['Assis_dommage_tete', 'Assis_dommage_bras', 'Assis_hausser_epaules'], max: 2970 },
+    finale: { clip: 'Assis_victoire', max: 2970 },
+    question: { clip: 'Assis_changer_parchemin', max: 2970 }
   };
-  // Lecture d'une question : il tient le parchemin ouvert.
-  const READ_CLIP = 'Lire_parchemin_2';
+  // Lecture d'une question : il tient le parchemin ouvert (on ne garde en
+  // boucle que le passage où ses mains sont levées, voir buildRiggedHost).
+  const READ_CLIP = 'Assis_lire_parchemin';
   // Gestes joués en boucle quand il parle sans parchemin (accueil, annonces…).
-  const TALK_CLIPS = ['Talk_with_Hands_Open', 'Talk_Passionately', 'Talk_with_Left_Hand_Raised', 'Talk_with_Right_Hand_Open'];
+  const TALK_CLIPS = ['Assis_parler', 'Sitting_Answering_Questions'];
 
   function loadGltf(pack, file) {
     return new Promise((resolve, reject) => loader.load(PACKS[pack] + file, resolve, undefined, reject));
@@ -258,9 +266,9 @@ const Scene3D = (() => {
     const gltf = await loadGltf('host', 'presentateur-anime.glb');
     const clips = {};
     gltf.animations.forEach((c) => { clips[c.name] = c; });
-    if (!clips[HOST_CLIPS.idle]) throw new Error('animation Idle absente');
+    if (!clips[HOST_CLIPS.idle]) throw new Error('animation assise absente');
     const model = gltf.scene;
-    const H = HOST_H();
+    const H = SEATED_H();
     const box = new THREE.Box3().setFromObject(model);
     const size = new THREE.Vector3(); box.getSize(size);
     const s = H / (size.y || 1);
@@ -273,8 +281,14 @@ const Scene3D = (() => {
     model.position.y = -box.min.y * s;
     const group = new THREE.Group();
     group.add(model);
-    group.position.set(0, 0, HOST_Z());
+    group.position.set(0, DAIS_H(), HOST_Z());
     scene.add(group);
+    // Lecture : le clip lève d'abord les mains ; on ne garde en boucle que la
+    // partie où il tient le parchemin devant la poitrine.
+    if (clips[READ_CLIP]) {
+      const c = clips[READ_CLIP];
+      clips[READ_CLIP] = THREE.AnimationUtils.subclip(c, READ_CLIP, 30, Math.round(c.duration * 30), 30);
+    }
     const mixer = new THREE.AnimationMixer(model);
     const actions = {};
     Object.keys(clips).forEach((name) => { actions[name] = mixer.clipAction(clips[name]); });
@@ -298,12 +312,81 @@ const Scene3D = (() => {
     host.scale = s;
     host.talkClip = TALK_CLIPS[0];
     host.scrollMode = false;
-    if (host.handL && host.handR) host.scroll = buildScroll(s);
+    model.traverse((c) => { if (c.isBone && /Hips$/.test(c.name)) host.hips = c; });
+    if (host.handL && host.handR && host.hips) host.scroll = buildScroll(H);
+    // la chaise se place d'après la pose assise (la tête est mesurée avant)
+    mixer.update(0);
+    group.updateMatrixWorld(true);
+    host.chair = buildChair(model, group, H);
+  }
+
+  // ---------- Chaise ----------
+  // Une chaise en bois sculpté aux finitions dorées, dessinée sous lui : l'assise
+  // est placée sous ses hanches (mesurées dans la pose assise), H = sa taille debout.
+  function buildChair(model, group, H) {
+    let hips = null;
+    model.traverse((c) => { if (c.isBone && /Hips$/.test(c.name)) hips = c; });
+    const hp = new THREE.Vector3();
+    if (hips) { hips.getWorldPosition(hp); group.worldToLocal(hp); } else hp.set(0, H * 0.22, 0);
+    const wood = new THREE.MeshStandardMaterial({ color: 0x6b3d1e, roughness: 0.55 });
+    const dark = new THREE.MeshStandardMaterial({ color: 0x4a2812, roughness: 0.6 });
+    const gold = new THREE.MeshStandardMaterial({ color: 0xd4a23a, metalness: 0.65, roughness: 0.3 });
+    const cushion = new THREE.MeshStandardMaterial({ color: 0x1f6b45, roughness: 0.9 });
+    const chair = new THREE.Group();
+    const seatY = hp.y - H * 0.07;           // dessus du coussin
+    const W = H * 0.4, D = H * 0.24, T = H * 0.03;
+    const zFront = hp.z + H * 0.11, zBack = zFront - D, zMid = (zFront + zBack) / 2;
+    const box = (w, h, d, mat, x, y, z) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; chair.add(m); return m;
+    };
+    // coussin vert et assise en bois
+    box(W * 0.92, T * 0.9, D * 0.9, cushion, hp.x, seatY - T * 0.45, zMid);
+    box(W, T, D, wood, hp.x, seatY - T * 1.4, zMid);
+    box(W * 1.02, T * 0.25, D * 1.02, gold, hp.x, seatY - T * 0.95, zMid);
+    // pieds tournés
+    const legH = seatY - T * 1.9;
+    [[-1, 1], [1, 1], [-1, -1], [1, -1]].forEach(([sx, sz]) => {
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(H * 0.013, H * 0.017, legH, 10), dark);
+      leg.position.set(hp.x + sx * (W / 2 - H * 0.02), legH / 2, zMid + sz * (D / 2 - H * 0.02));
+      leg.castShadow = true; chair.add(leg);
+      const foot = new THREE.Mesh(new THREE.SphereGeometry(H * 0.02, 10, 8), gold);
+      foot.position.set(leg.position.x, H * 0.012, leg.position.z); chair.add(foot);
+    });
+    // dossier : deux montants, un panneau et un arc doré au sommet
+    const backTop = hp.y + H * 0.3;
+    const postH = backTop - (seatY - T * 1.9);
+    [-1, 1].forEach((sx) => {
+      const post = box(H * 0.03, postH, H * 0.03, dark, hp.x + sx * (W / 2 - H * 0.015), seatY - T * 1.9 + postH / 2, zBack);
+      post.rotation.x = -0.08;
+      const knob = new THREE.Mesh(new THREE.SphereGeometry(H * 0.024, 12, 10), gold);
+      knob.position.set(post.position.x, backTop + H * 0.02, zBack - H * 0.012); chair.add(knob);
+    });
+    const panel = box(W * 0.86, backTop - seatY - H * 0.04, H * 0.018, wood, hp.x, (backTop + seatY) / 2, zBack - H * 0.006);
+    panel.rotation.x = -0.08;
+    const arch = new THREE.Mesh(new THREE.TorusGeometry(W * 0.4, H * 0.012, 8, 24, Math.PI), gold);
+    arch.position.set(hp.x, backTop - W * 0.4 + H * 0.01, zBack - H * 0.015); arch.rotation.x = -0.08;
+    chair.add(arch);
+    // estrade ronde sous la chaise, avec un tapis vert bordé d'or
+    const dh = group.position.y;
+    const dais = new THREE.Mesh(new THREE.CylinderGeometry(H * 0.36, H * 0.39, dh, 24),
+      new THREE.MeshStandardMaterial({ color: 0xe9dcc0, roughness: 0.8 }));
+    dais.position.set(hp.x, -dh / 2, zMid + H * 0.04); dais.receiveShadow = true; dais.castShadow = true;
+    chair.add(dais);
+    const rug = new THREE.Mesh(new THREE.CylinderGeometry(H * 0.31, H * 0.31, H * 0.004, 32), cushion);
+    rug.position.set(hp.x, H * 0.002, zMid + H * 0.04); rug.receiveShadow = true; chair.add(rug);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(H * 0.31, H * 0.006, 6, 48), gold);
+    rim.rotation.x = Math.PI / 2; rim.position.set(hp.x, H * 0.004, zMid + H * 0.04); chair.add(rim);
+    const band = new THREE.Mesh(new THREE.TorusGeometry(H * 0.39, H * 0.008, 6, 48), gold);
+    band.rotation.x = Math.PI / 2; band.position.set(hp.x, -dh + H * 0.01, zMid + H * 0.04); chair.add(band);
+    group.add(chair);
+    return chair;
   }
 
   function playHost(type) {
     const def = HOST_CLIPS[type];
-    const next = def && host.actions[def.clip];
+    const names = def ? [].concat(def.clip).filter((n) => host.actions[n]) : [];
+    const next = names.length ? host.actions[names[Math.floor(Math.random() * names.length)]] : null;
     if (!next) return;
     const now = performance.now();
     next.reset();
@@ -362,11 +445,13 @@ const Scene3D = (() => {
 
 
   // ---------- Parchemin ----------
-  // Dessiné ici (Meshy ne fait que le mouvement des bras) : deux rouleaux tenus
-  // dans les mains et le papier tendu entre eux. Quand il rapproche les mains,
-  // le parchemin se referme ; un nouveau motif apparaît à chaque question.
+  // Dessiné ici (Meshy ne fait que le mouvement des bras). Assis, il tient le
+  // rouleau du haut à deux mains devant la poitrine et le papier pend dessous,
+  // tourné vers la salle. Quand il change de question, le papier s'enroule,
+  // un nouveau motif apparaît, puis il se déroule.
   const SCROLL_SYMBOLS = ['☪', '؟', '★', '🏮', '۞'];
   let scrollCount = 0;
+  const PW = 256, PH = 320;   // taille du dessin du papier
 
   function drawParchment(ctx, W, H, n) {
     const g = ctx.createLinearGradient(0, 0, W, 0);
@@ -384,97 +469,99 @@ const Scene3D = (() => {
     ctx.strokeRect(18, 14, W - 36, H - 28);
     ctx.lineWidth = 2; ctx.strokeRect(28, 24, W - 56, H - 48);
     ctx.fillStyle = '#7a4f1c';
-    ctx.font = `bold ${Math.round(H * 0.5)}px serif`;
+    ctx.font = `bold ${Math.round(Math.min(W, H) * 0.55)}px serif`;
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText(SCROLL_SYMBOLS[n % SCROLL_SYMBOLS.length], W / 2, H / 2 + 6);
   }
 
-  function buildScroll(s) {
+  function buildScroll(Hh) {
     const canvas = document.createElement('canvas');
-    canvas.width = 512; canvas.height = 256;
+    canvas.width = PW; canvas.height = PH;
     const ctx = canvas.getContext('2d');
-    drawParchment(ctx, 512, 256, 0);
+    drawParchment(ctx, PW, PH, 0);
     const tex = new THREE.CanvasTexture(canvas);
-    const H = 0.24 * s;
-    const paper = new THREE.Mesh(new THREE.PlaneGeometry(1, H),
+    const w = 0.17 * Hh, h = 0.2 * Hh;
+    const paperGeo = new THREE.PlaneGeometry(w, h);
+    paperGeo.translate(0, -h / 2, 0);   // accroché par le haut
+    const paper = new THREE.Mesh(paperGeo,
       new THREE.MeshStandardMaterial({ map: tex, side: THREE.DoubleSide, roughness: 0.9 }));
     const wood = new THREE.MeshStandardMaterial({ color: 0x7a4a22, roughness: 0.6 });
     const gold = new THREE.MeshStandardMaterial({ color: 0xd4a23a, metalness: 0.6, roughness: 0.35 });
+    const rollMat = new THREE.MeshStandardMaterial({ color: 0xe9d3a0, roughness: 0.9 });
     const roller = () => {
       const r = new THREE.Group();
-      const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.016 * s, 0.016 * s, H * 1.12, 12), wood);
-      const roll = new THREE.Mesh(new THREE.CylinderGeometry(0.026 * s, 0.026 * s, H, 16),
-        new THREE.MeshStandardMaterial({ color: 0xe9d3a0, roughness: 0.9 }));
+      const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.008 * Hh, 0.008 * Hh, w * 1.22, 10), wood);
+      const roll = new THREE.Mesh(new THREE.CylinderGeometry(0.014 * Hh, 0.014 * Hh, w, 14), rollMat);
       r.add(rod, roll);
       [1, -1].forEach((k) => {
-        const knob = new THREE.Mesh(new THREE.SphereGeometry(0.022 * s, 12, 10), gold);
-        knob.position.y = k * H * 0.58;
+        const knob = new THREE.Mesh(new THREE.SphereGeometry(0.012 * Hh, 10, 8), gold);
+        knob.position.y = k * w * 0.63;
         r.add(knob);
       });
+      r.rotation.z = Math.PI / 2;      // couché, d'une main à l'autre
       r.traverse((m) => { if (m.isMesh) m.castShadow = true; });
       return r;
     };
     const group = new THREE.Group();
-    const rollL = roller(), rollR = roller();
-    group.add(paper, rollL, rollR);
+    const top = roller(), bottom = roller();
+    group.add(paper, top, bottom);
     group.visible = false;
     scene.add(group);
-    return { group, paper, rollL, rollR, ctx, tex, s, swapped: true, show: 0 };
+    return { group, paper, top, bottom, ctx, tex, h, Hh, swapped: true, show: 0, open: 1 };
   }
 
-  const SC_L = new THREE.Vector3(), SC_R = new THREE.Vector3(), SC_X = new THREE.Vector3(),
-    SC_Y = new THREE.Vector3(), SC_Z = new THREE.Vector3(), SC_F = new THREE.Vector3(), SC_M = new THREE.Matrix4(),
-    SC_T = new THREE.Vector3(), SC_C = new THREE.Vector3(), SC_D = new THREE.Vector3();
+  const SC_L = new THREE.Vector3(), SC_R = new THREE.Vector3(), SC_H = new THREE.Vector3(),
+    SC_Y = new THREE.Vector3(0, 1, 0), SC_Z = new THREE.Vector3(), SC_T = new THREE.Vector3(),
+    SC_C = new THREE.Vector3(), SC_D = new THREE.Vector3();
 
   function updateScroll(now) {
     const sc = host.scroll;
-    const name = host.current.getClip().name;
-    const holding = host.scrollMode && (name === READ_CLIP || name === HOST_CLIPS.question.clip);
+    const act = host.current;
+    const name = act.getClip().name;
+    const changing = name === HOST_CLIPS.question.clip;
+    const holding = host.scrollMode && (name === READ_CLIP || changing);
     host.handL.getWorldPosition(SC_L);
     host.handR.getWorldPosition(SC_R);
-    const dist = SC_L.distanceTo(SC_R);
-    const maxW = 0.72 * sc.s;
-    sc.show += ((holding && dist < maxW ? 1 : 0) - sc.show) * 0.2;
+    host.hips.getWorldPosition(SC_H);
+    // on ne le montre que mains levées devant la poitrine (pas posées sur les genoux)
+    const handsY = (SC_L.y + SC_R.y) / 2;
+    const up = handsY > SC_H.y + 0.12 * sc.Hh && SC_L.distanceTo(SC_R) < 0.3 * sc.Hh;
+    sc.show += ((holding && up ? 1 : 0) - sc.show) * 0.2;
     sc.group.visible = sc.show > 0.05;
     if (!sc.group.visible) return;
-    // Mains presque jointes pendant l'échange : on passe au parchemin suivant.
-    if (name === HOST_CLIPS.question.clip && !sc.swapped && dist < 0.12 * sc.s) {
-      scrollCount++;
-      drawParchment(sc.ctx, 512, 256, scrollCount);
-      sc.tex.needsUpdate = true;
-      sc.swapped = true;
+    // Changement de question : enroulé à mi-clip (mains jointes), nouveau motif, déroulé.
+    let open = 1;
+    if (changing) {
+      const p = Math.min(1, act.time / act.getClip().duration);
+      open = Math.min(1, Math.abs(p - 0.42) * 3.2);
+      if (!sc.swapped && open < 0.08) {
+        scrollCount++;
+        drawParchment(sc.ctx, PW, PH, scrollCount);
+        sc.tex.needsUpdate = true;
+        sc.swapped = true;
+      }
     }
-    // Repère : x d'une main à l'autre (de gauche à droite vu de la salle),
-    // y vers le haut, z vers la salle.
-    host.group.getWorldDirection(SC_F);
-    SC_X.subVectors(SC_R, SC_L).normalize();
-    SC_Y.set(0, 1, 0).addScaledVector(SC_X, -SC_X.y).normalize();
-    SC_Z.crossVectors(SC_X, SC_Y);
-    if (SC_Z.dot(SC_F) < 0) { SC_X.negate(); SC_Z.crossVectors(SC_X, SC_Y); }
-    SC_M.makeBasis(SC_X, SC_Y, SC_Z);
-    sc.group.quaternion.setFromRotationMatrix(SC_M);
-    // Les mains tiennent le haut des rouleaux : le papier pend un peu sous les mains.
-    sc.group.position.addVectors(SC_L, SC_R).multiplyScalar(0.5)
-      .addScaledVector(SC_Z, -0.02 * sc.s).addScaledVector(SC_Y, -0.07 * sc.s);
-    // Et il ne doit jamais cacher le visage : vu de la caméra, le haut du parchemin
-    // reste sous le menton (on doit voir son visage pendant qu'il lit).
+    sc.open += (open - sc.open) * 0.35;
+    const f = Math.max(0.02, sc.open);
+    sc.paper.scale.y = f;
+    sc.tex.repeat.set(1, f); sc.tex.offset.set(0, 1 - f);
+    sc.bottom.position.y = -sc.h * f;
+    // tourné vers la salle comme le personnage, un peu devant ses mains
+    host.group.getWorldQuaternion(sc.group.quaternion);
+    host.group.getWorldDirection(SC_Z);
+    sc.group.position.addVectors(SC_L, SC_R).multiplyScalar(0.5).addScaledVector(SC_Z, 0.035 * sc.Hh);
+    // il ne doit jamais cacher le visage : vu de la caméra, le haut reste sous le menton
     if (host.head) {
-      SC_T.copy(sc.group.position).addScaledVector(SC_Y, 0.13 * sc.s).project(camera);
+      SC_T.copy(sc.group.position).addScaledVector(SC_Y, 0.015 * sc.Hh).project(camera);
       SC_C.set(0, 0.045, 0.2); host.head.localToWorld(SC_C);
       const chinY = SC_C.project(camera).y;
       if (SC_T.y > chinY) {
-        // hauteur à l'écran d'un mètre de descente à cette distance
         SC_D.copy(sc.group.position).project(camera);
         SC_C.copy(sc.group.position); SC_C.y -= 1; SC_C.project(camera);
         const perUnit = SC_D.y - SC_C.y;
         if (perUnit > 1e-6) sc.group.position.y -= (SC_T.y - chinY) / perUnit;
       }
     }
-    // Rouleaux dans le creux des mains, papier juste entre les deux, derrière les doigts.
-    const half = Math.max(0, dist / 2 - 0.025 * sc.s);
-    sc.paper.scale.x = Math.max(0.001, half * 2 - 0.03 * sc.s);
-    sc.rollL.position.set(-half, 0, 0);
-    sc.rollR.position.set(half, 0, 0);
     sc.group.scale.setScalar(Math.min(1, sc.show * 1.2));
   }
 

@@ -476,7 +476,7 @@ function answer(index) {
       setTimeout(() => SoundEngine.lantern(), 350);
     }
     if (Scene3D.isReady()) Scene3D.react('happy');
-    Voice.say('correct_' + (1 + Math.floor(Math.random() * 3)), 700);
+    Voice.say('correct_' + (1 + Math.floor(Math.random() * 2)), 700); // correct_3 (« Excellent ») retiré : prononcé à l'anglaise
     reveal();
     return;
   }
