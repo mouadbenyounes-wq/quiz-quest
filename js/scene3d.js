@@ -308,64 +308,88 @@ const Scene3D = (() => {
   }
 
   // ---------- Chaise ----------
-  // Une chaise en bois sculpté aux finitions dorées, dessinée sous lui : l'assise
-  // est placée sous ses hanches (mesurées dans la pose assise), H = sa taille debout.
+  // Un fauteuil en bois sculpté aux finitions dorées, construit autour de lui.
+  // Les cotes viennent de son corps mesuré dans toutes ses animations (en
+  // unités de H, sa taille, depuis le centre de ses pieds) : l'assise est
+  // juste sous lui, le dossier derrière son dos et sa tête, et les accoudoirs
+  // en dehors de ses gestes, pour que rien ne le traverse.
   function buildChair(model, group, H) {
-    let hips = null;
-    model.traverse((c) => { if (c.isBone && /Hips$/.test(c.name)) hips = c; });
-    const hp = new THREE.Vector3();
-    if (hips) { hips.getWorldPosition(hp); group.worldToLocal(hp); } else hp.set(0, H * 0.22, 0);
     const wood = new THREE.MeshStandardMaterial({ color: 0x6b3d1e, roughness: 0.55 });
     const dark = new THREE.MeshStandardMaterial({ color: 0x4a2812, roughness: 0.6 });
     const gold = new THREE.MeshStandardMaterial({ color: 0xd4a23a, metalness: 0.65, roughness: 0.3 });
-    const cushion = new THREE.MeshStandardMaterial({ color: 0x1f6b45, roughness: 0.9 });
+    const velvet = new THREE.MeshStandardMaterial({ color: 0x8a1f2c, roughness: 0.85 });
+    const rugMat = new THREE.MeshStandardMaterial({ color: 0x1f6b45, roughness: 0.9 });
     const chair = new THREE.Group();
-    const seatY = hp.y - H * 0.07;           // dessus du coussin
-    const W = H * 0.4, D = H * 0.24, T = H * 0.03;
-    const zFront = hp.z + H * 0.11, zBack = zFront - D, zMid = (zFront + zBack) / 2;
-    const box = (w, h, d, mat, x, y, z) => {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
-      m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; chair.add(m); return m;
+    const add = (geo, mat, x, y, z) => {
+      const m = new THREE.Mesh(geo, mat);
+      m.position.set(x * H, y * H, z * H); m.castShadow = true; m.receiveShadow = true;
+      chair.add(m); return m;
     };
-    // coussin vert et assise en bois
-    box(W * 0.92, T * 0.9, D * 0.9, cushion, hp.x, seatY - T * 0.45, zMid);
-    box(W, T, D, wood, hp.x, seatY - T * 1.4, zMid);
-    box(W * 1.02, T * 0.25, D * 1.02, gold, hp.x, seatY - T * 0.95, zMid);
-    // pieds tournés
-    const legH = seatY - T * 1.9;
-    [[-1, 1], [1, 1], [-1, -1], [1, -1]].forEach(([sx, sz]) => {
-      const leg = new THREE.Mesh(new THREE.CylinderGeometry(H * 0.013, H * 0.017, legH, 10), dark);
-      leg.position.set(hp.x + sx * (W / 2 - H * 0.02), legH / 2, zMid + sz * (D / 2 - H * 0.02));
-      leg.castShadow = true; chair.add(leg);
-      const foot = new THREE.Mesh(new THREE.SphereGeometry(H * 0.02, 10, 8), gold);
-      foot.position.set(leg.position.x, H * 0.012, leg.position.z); chair.add(foot);
+    const box = (w, h, d, mat, x, y, z) => add(new THREE.BoxGeometry(w * H, h * H, d * H), mat, x, y, z);
+    const ball = (r, mat, x, y, z) => add(new THREE.SphereGeometry(r * H, 12, 10), mat, x, y, z);
+
+    // assise : coussin de velours (dessus à 0,125 H, sous lui) sur un cadre en bois ;
+    // le bord avant reste derrière sa robe, qui retombe par-dessus
+    const zF = -0.08, zB = -0.30, zM = (zF + zB) / 2, D = zF - zB, HX = 0.25;
+    box(HX * 2 - 0.02, 0.028, D - 0.02, velvet, 0, 0.111, zM);
+    box(HX * 2, 0.032, D, wood, 0, 0.081, zM);
+    box(HX * 2 + 0.008, 0.008, D + 0.008, gold, 0, 0.097, zM);
+    // pieds, en dehors de sa robe
+    [[-1, -0.10], [1, -0.10], [-1, -0.27], [1, -0.27]].forEach(([sx, z]) => {
+      add(new THREE.CylinderGeometry(0.014 * H, 0.018 * H, 0.066 * H, 10), dark, sx * 0.235, 0.033, z);
+      ball(0.02, gold, sx * 0.235, 0.012, z);
     });
-    // dossier : deux montants, un panneau et un arc doré au sommet
-    const backTop = hp.y + H * 0.3;
-    const postH = backTop - (seatY - T * 1.9);
+
+    // dossier incliné, derrière son dos et sa tête : z = -0,285 à y = 0,07, recule de 1/6 en montant
+    const lean = Math.atan(1 / 6);
+    const zAt = (y) => -0.285 - (y - 0.07) / 6;
+    const slanted = (w, h, d, mat, x, y0, y1, dz) => {
+      const ym = (y0 + y1) / 2;
+      const m = box(w, (y1 - y0) / Math.cos(lean), d, mat, x, ym, zAt(ym) + (dz || 0));
+      m.rotation.x = -lean; return m;
+    };
     [-1, 1].forEach((sx) => {
-      const post = box(H * 0.03, postH, H * 0.03, dark, hp.x + sx * (W / 2 - H * 0.015), seatY - T * 1.9 + postH / 2, zBack);
-      post.rotation.x = -0.08;
-      const knob = new THREE.Mesh(new THREE.SphereGeometry(H * 0.024, 12, 10), gold);
-      knob.position.set(post.position.x, backTop + H * 0.02, zBack - H * 0.012); chair.add(knob);
+      slanted(0.034, 0.034, 0.034, dark, sx * 0.272, 0.066, 0.95);
+      ball(0.028, gold, sx * 0.272, 0.97, zAt(0.97));
     });
-    const panel = box(W * 0.86, backTop - seatY - H * 0.04, H * 0.018, wood, hp.x, (backTop + seatY) / 2, zBack - H * 0.006);
-    panel.rotation.x = -0.08;
-    const arch = new THREE.Mesh(new THREE.TorusGeometry(W * 0.4, H * 0.012, 8, 24, Math.PI), gold);
-    arch.position.set(hp.x, backTop - W * 0.4 + H * 0.01, zBack - H * 0.015); arch.rotation.x = -0.08;
-    chair.add(arch);
-    // estrade ronde sous la chaise, avec un tapis vert bordé d'or
+    slanted(0.50, 1, 0.022, wood, 0, 0.10, 0.92, -0.008);          // panneau de bois
+    slanted(0.42, 1, 0.012, velvet, 0, 0.16, 0.86, 0.006);         // garniture de velours
+    // cadre doré autour du velours
+    [[0.16], [0.86]].forEach(([y]) => {
+      const bar = box(0.44, 0.012, 0.014, gold, 0, y, zAt(y) + 0.012); bar.rotation.x = -lean;
+    });
+    [-1, 1].forEach((sx) => slanted(0.012, 1, 0.014, gold, sx * 0.214, 0.16, 0.86, 0.012));
+    // fronton : arc doré et croissant au sommet
+    const arch = add(new THREE.TorusGeometry(0.25 * H, 0.014 * H, 8, 28, Math.PI), gold, 0, 0.92 - 0.25 + 0.02, zAt(0.92) - 0.004);
+    arch.rotation.x = -lean;
+    const crest = add(new THREE.TorusGeometry(0.035 * H, 0.009 * H, 8, 20, Math.PI * 1.4), gold, 0, 0.97, zAt(0.97));
+    crest.rotation.set(-lean, 0, -Math.PI * 0.2);
+
+    // accoudoirs, à hauteur des avant-bras mais en dehors de ses mains, portés
+    // devant par deux colonnes qui descendent jusqu'au sol, reliées à l'assise
+    [-1, 1].forEach((sx) => {
+      const x = sx * 0.272;
+      box(0.036, 0.03, 0.40, wood, x, 0.30, -0.10);
+      box(0.042, 0.008, 0.40, gold, x, 0.318, -0.10);
+      add(new THREE.CylinderGeometry(0.014 * H, 0.018 * H, 0.29 * H, 10), dark, x, 0.145, 0.085);
+      ball(0.02, gold, x, 0.012, 0.085);
+      ball(0.026, gold, x, 0.30, 0.10);
+      box(0.026, 0.026, 0.17, dark, x, 0.081, 0.0);
+    });
+
+    // estrade ronde sous le fauteuil, avec un tapis vert bordé d'or
     const dh = group.position.y;
-    const dais = new THREE.Mesh(new THREE.CylinderGeometry(H * 0.36, H * 0.39, dh, 24),
+    const cz = -0.06;
+    const dais = new THREE.Mesh(new THREE.CylinderGeometry(H * 0.38, H * 0.41, dh, 28),
       new THREE.MeshStandardMaterial({ color: 0xe9dcc0, roughness: 0.8 }));
-    dais.position.set(hp.x, -dh / 2, zMid + H * 0.04); dais.receiveShadow = true; dais.castShadow = true;
+    dais.position.set(0, -dh / 2, cz * H); dais.receiveShadow = true; dais.castShadow = true;
     chair.add(dais);
-    const rug = new THREE.Mesh(new THREE.CylinderGeometry(H * 0.31, H * 0.31, H * 0.004, 32), cushion);
-    rug.position.set(hp.x, H * 0.002, zMid + H * 0.04); rug.receiveShadow = true; chair.add(rug);
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(H * 0.31, H * 0.006, 6, 48), gold);
-    rim.rotation.x = Math.PI / 2; rim.position.set(hp.x, H * 0.004, zMid + H * 0.04); chair.add(rim);
-    const band = new THREE.Mesh(new THREE.TorusGeometry(H * 0.39, H * 0.008, 6, 48), gold);
-    band.rotation.x = Math.PI / 2; band.position.set(hp.x, -dh + H * 0.01, zMid + H * 0.04); chair.add(band);
+    const rug = new THREE.Mesh(new THREE.CylinderGeometry(H * 0.33, H * 0.33, H * 0.004, 32), rugMat);
+    rug.position.set(0, H * 0.002, cz * H); rug.receiveShadow = true; chair.add(rug);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(H * 0.33, H * 0.006, 6, 48), gold);
+    rim.rotation.x = Math.PI / 2; rim.position.set(0, H * 0.004, cz * H); chair.add(rim);
+    const band = new THREE.Mesh(new THREE.TorusGeometry(H * 0.41, H * 0.008, 6, 48), gold);
+    band.rotation.x = Math.PI / 2; band.position.set(0, -dh + H * 0.01, cz * H); chair.add(band);
     group.add(chair);
     return chair;
   }
