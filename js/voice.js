@@ -7,7 +7,7 @@ const Voice = (() => {
   let timer = null;
   let last = null;
 
-  // La bouche du présentateur 3D bouge tant qu'un fichier joue.
+  // Le présentateur 3D fait ses gestes de parole tant qu'un fichier joue.
   const talk = (on) => { if (typeof Scene3D !== 'undefined') Scene3D.setTalking(on); };
 
   function stop() {

@@ -233,8 +233,6 @@ const Scene3D = (() => {
 
   // Animations Meshy jouées pour chaque réaction du jeu. max = durée jouée
   // au plus (en ms) avant de revenir à l'attente, pour les clips longs.
-  // Position de la bouche dans le repère de l'os de la tête (unités du modèle, 1,9 de haut).
-  const MOUTH = { x: 0, y: 0.106, z: 0.212, w: 0.034, h: 0.028 };
   let talking = false;
   const NOD = new THREE.Euler(), NODQ = new THREE.Quaternion(), QA = new THREE.Quaternion(), QB = new THREE.Quaternion();
 
@@ -282,20 +280,9 @@ const Scene3D = (() => {
     Object.keys(clips).forEach((name) => { actions[name] = mixer.clipAction(clips[name]); });
     const idle = actions[HOST_CLIPS.idle];
     idle.play();
-    // Pas d'os de mâchoire dans le modèle : une petite bouche sombre, accrochée à la tête,
-    // s'ouvre et se ferme pendant que la voix parle (sans suivre les syllabes).
     let head = null;
     model.traverse((c) => { if (c.isBone && /Head$/.test(c.name)) head = c; });
-    let mouth = null;
-    if (head) {
-      mouth = new THREE.Mesh(new THREE.CircleGeometry(1, 24),
-        new THREE.MeshBasicMaterial({ color: 0x2e0709, polygonOffset: true, polygonOffsetFactor: -2 }));
-      mouth.position.set(MOUTH.x, MOUTH.y, MOUTH.z);
-      mouth.scale.set(MOUTH.w, 0.001, 1);
-      mouth.visible = false;
-      head.add(mouth);
-    }
-    host = { group, mixer, actions, current: idle, backAt: 0, last: performance.now(), head, mouth, open: 0, face: 0, headRel: new THREE.Quaternion() };
+    host = { group, mixer, actions, current: idle, backAt: 0, last: performance.now(), head, face: 0, headRel: new THREE.Quaternion() };
     if (head) {
       // orientation de la tête dans la pose de base, par rapport au personnage
       group.updateMatrixWorld(true);
@@ -353,17 +340,8 @@ const Scene3D = (() => {
     }
     host.mixer.update(dt);
     if (host.scroll) updateScroll(now);
-    if (host.mouth) {
-      // Ouverture qui varie comme une parole : deux ondes mélangées, avec de courtes fermetures.
+    if (host.head) {
       const t = now / 1000;
-      let target = 0;
-      if (talking) {
-        const w = 0.5 + 0.5 * Math.sin(t * 17) * Math.sin(t * 5.3 + 1.1);
-        target = Math.max(0, w * 1.25 - 0.15);
-      }
-      host.open += (target - host.open) * Math.min(1, dt * 22);
-      host.mouth.visible = host.open > 0.04;
-      host.mouth.scale.y = Math.max(0.001, MOUTH.h * host.open);
       // Quand il parle, il regarde la salle (l'attente lui fait tourner la tête)
       // avec un petit hochement. L'animation réécrit la tête à chaque image.
       host.face += ((talking ? 1 : 0) - host.face) * Math.min(1, dt * 4);
@@ -455,7 +433,7 @@ const Scene3D = (() => {
     host.handL.getWorldPosition(SC_L);
     host.handR.getWorldPosition(SC_R);
     const dist = SC_L.distanceTo(SC_R);
-    const maxW = 0.62 * sc.s;
+    const maxW = 0.72 * sc.s;
     sc.show += ((holding && dist < maxW ? 1 : 0) - sc.show) * 0.2;
     sc.group.visible = sc.show > 0.05;
     if (!sc.group.visible) return;
@@ -479,7 +457,7 @@ const Scene3D = (() => {
     sc.group.position.addVectors(SC_L, SC_R).multiplyScalar(0.5)
       .addScaledVector(SC_Z, -0.02 * sc.s).addScaledVector(SC_Y, -0.07 * sc.s);
     // Et il ne doit jamais cacher le visage : vu de la caméra, le haut du parchemin
-    // reste sous le menton (sinon on ne voit plus la bouche bouger).
+    // reste sous le menton (on doit voir son visage pendant qu'il lit).
     if (host.head) {
       SC_T.copy(sc.group.position).addScaledVector(SC_Y, 0.13 * sc.s).project(camera);
       SC_C.set(0, 0.045, 0.2); host.head.localToWorld(SC_C);

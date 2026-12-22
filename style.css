@@ -1179,6 +1179,10 @@ h1, h2 {
   min-width: 3ch;
   text-align: right;
   text-shadow: 0 2px 8px rgba(0, 0, 0, 0.9);
+  /* fond sombre : le chiffre reste lisible même devant le socle clair d'une lanterne */
+  background: rgba(16, 10, 32, 0.75);
+  border-radius: 10px;
+  padding: 6px 8px;
 }
 
 .team-screen .choices-grid {
@@ -1632,3 +1636,35 @@ body:has(.team-screen) #fullscreen-toggle { top: auto; bottom: 16px; }
 }
 
 .theme-hint { text-align: center; margin: 10px 0 0; color: var(--menu-ink); }
+
+/* Écran en paysage (vidéoprojecteur) : l'intro de manche et les résultats
+   descendent en bas pour laisser voir le présentateur qui salue, annonce et fête. */
+@media (min-aspect-ratio: 5/4) {
+  #app:has(> .round-intro), #app:has(> .team-result) { align-items: flex-end; }
+  .team-result { max-width: 940px; padding: 14px 24px; }
+  .team-result h2 { margin: 0 0 4px; animation: none; }
+  .team-result-scores { margin: 8px 0; }
+  .team-result .team-card { padding: 8px 12px; }
+  .team-result .team-card-score { font-size: 2.3rem; margin: 4px 0; }
+  .team-result .collective { margin: 8px 0; }
+  .team-result-msg { margin: 6px 0 10px; }
+}
+
+/* « Qui suis-je ? » en paysage : les indices côte à côte plutôt qu'en liste,
+   pour que la bulle reste basse et ne cache pas le visage du présentateur. */
+@media (min-aspect-ratio: 5/4) {
+  .team-question.qsj { padding: 10px 18px 12px; }
+  .qsj-title { margin-bottom: 4px; }
+  .qsj-clues {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+    padding-left: 0;
+    list-style: none;
+    counter-reset: clue;
+    font-size: 0.68em;
+    line-height: 1.25;
+  }
+  .qsj-clues li { margin: 0; counter-increment: clue; }
+  .qsj-clues li::before { content: counter(clue) ". "; color: #6a1b9a; font-weight: 800; }
+}
