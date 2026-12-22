@@ -439,10 +439,12 @@ const Scene3D = (() => {
     host.backAt = now + Math.min(def.max, next.getClip().duration * 1000);
   }
 
-  // Mains posées sur les genoux : petit IK (CCD) sur le bras et l'avant-bras,
+  // Mains posées sur les cuisses : petit IK (CCD) sur le bras et l'avant-bras,
   // mélangé à l'animation avec le poids w. Cibles en unités de H, depuis ses pieds.
   const LAP_CLIPS = ['Assis_attente', 'Assis_dommage_tete'];
-  const LAP_T = { x: 0.115, y: 0.275, z: 0.175 };
+  // Poignet posé au début de la cuisse (ses bras sont courts), main à plat
+  // jusqu'à mi-cuisse en suivant la pente (fy), un peu tournée pour montrer le pouce (ay).
+  const LAP_T = { x: 0.085, y: 0.342, z: 0.04, fy: -0.74, ay: 0.25 };
   const IK_P = new THREE.Vector3(), IK_E = new THREE.Vector3(), IK_T = new THREE.Vector3();
   const IK_A = new THREE.Vector3(), IK_B = new THREE.Vector3();
   const IK_Q = new THREE.Quaternion(), IK_W = new THREE.Quaternion(), IK_PQ = new THREE.Quaternion();
@@ -452,13 +454,13 @@ const Scene3D = (() => {
       const t = Math.sin(performance.now() / 1700 + arm.sx) * 0.004;   // il respire
       IK_T.set(arm.sx * LAP_T.x * H, (LAP_T.y + t) * H, LAP_T.z * H);
       host.group.localToWorld(IK_T);
-      const anim = [arm.upper.quaternion.clone(), arm.fore.quaternion.clone()];
-      for (let it = 0; it < 6; it++) {
-        for (const b of [arm.fore, arm.upper]) {
+      const chain = [arm.fore, arm.upper];
+      const anim = chain.map((b) => b.quaternion.clone());
+      for (let it = 0; it < 8; it++) {
+        for (const b of chain) {
           b.updateMatrixWorld(true);
-          arm.tip.updateMatrixWorld(true);
           b.getWorldPosition(IK_P);
-          arm.tip.getWorldPosition(IK_E);
+          arm.hand.getWorldPosition(IK_E);
           IK_A.subVectors(IK_E, IK_P).normalize();
           IK_B.subVectors(IK_T, IK_P).normalize();
           IK_Q.setFromUnitVectors(IK_A, IK_B);
@@ -467,8 +469,7 @@ const Scene3D = (() => {
           b.quaternion.copy(IK_PQ.invert().multiply(IK_Q).multiply(IK_W));
         }
       }
-      arm.upper.quaternion.copy(anim[0].slerp(arm.upper.quaternion, w));
-      arm.fore.quaternion.copy(anim[1].slerp(arm.fore.quaternion, w));
+      chain.forEach((b, i) => b.quaternion.copy(anim[i].slerp(b.quaternion, w)));
       // main à plat : doigts vers l'avant (un peu vers le bas), paume vers le bas
       arm.hand.updateMatrixWorld(true);
       [arm.tip, arm.index, arm.pinky].forEach((b) => b.updateMatrixWorld(true));
@@ -480,8 +481,8 @@ const Scene3D = (() => {
       const a0 = IK_B.subVectors(IK_T, IK_E);
       frame(M0, f0, a0);
       host.group.getWorldQuaternion(IK_Q);
-      F1.set(0, -0.35, 1).normalize().applyQuaternion(IK_Q);
-      A1.set(arm.sx, 0, 0).applyQuaternion(IK_Q);
+      F1.set(0, LAP_T.fy, 1).normalize().applyQuaternion(IK_Q);
+      A1.set(arm.sx, LAP_T.ay, 0).applyQuaternion(IK_Q);
       frame(M1, F1, A1);
       IK_Q.setFromRotationMatrix(M1.multiply(M0.transpose()));
       arm.hand.getWorldQuaternion(IK_W);
