@@ -7,9 +7,13 @@ const Voice = (() => {
   let timer = null;
   let last = null;
 
+  // La bouche du présentateur 3D bouge tant qu'un fichier joue.
+  const talk = (on) => { if (typeof Scene3D !== 'undefined') Scene3D.setTalking(on); };
+
   function stop() {
     clearTimeout(timer);
     if (audio) { audio.pause(); audio = null; }
+    talk(false);
   }
 
   function say(id, delay = 0) {
@@ -19,6 +23,8 @@ const Voice = (() => {
     if (off || SoundEngine.isMuted()) return;
     const a = new Audio(`assets/voix/${id}.mp3`);
     audio = a;
+    a.onplaying = () => { if (audio === a) talk(true); };
+    a.onended = a.onpause = a.onerror = () => { if (audio === a) talk(false); };
     timer = setTimeout(() => { if (audio === a) a.play().catch(() => {}); }, delay);
   }
 

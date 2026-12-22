@@ -233,14 +233,24 @@ const Scene3D = (() => {
 
   // Animations Meshy jouées pour chaque réaction du jeu. max = durée jouée
   // au plus (en ms) avant de revenir à l'attente, pour les clips longs.
+  // Position de la bouche dans le repère de l'os de la tête (unités du modèle, 1,9 de haut).
+  const MOUTH = { x: 0, y: 0.106, z: 0.212, w: 0.034, h: 0.028 };
+  let talking = false;
+  const NOD = new THREE.Euler(), NODQ = new THREE.Quaternion(), QA = new THREE.Quaternion(), QB = new THREE.Quaternion();
+
   const HOST_CLIPS = {
     idle: 'Idle',
     talk: { clip: 'Talk_with_Hands_Open', max: 3000 },
     hello: { clip: 'Wave_One_Hand', max: 3500 },
     happy: { clip: 'Cheer_with_Both_Hands', max: 2900 },
-    sad: { clip: 'Motivational_Cheer', max: 3500 },
-    finale: { clip: 'Victory_Cheer', max: 9300 }
+    sad: { clip: 'Shrug', max: 2000 },
+    finale: { clip: 'Victory_Cheer', max: 9300 },
+    question: { clip: 'Changer_parchemin', max: 2970 }
   };
+  // Lecture d'une question : il tient le parchemin ouvert.
+  const READ_CLIP = 'Lire_parchemin_2';
+  // Gestes joués en boucle quand il parle sans parchemin (accueil, annonces…).
+  const TALK_CLIPS = ['Talk_with_Hands_Open', 'Talk_Passionately', 'Talk_with_Left_Hand_Raised', 'Talk_with_Right_Hand_Open'];
 
   function loadGltf(pack, file) {
     return new Promise((resolve, reject) => loader.load(PACKS[pack] + file, resolve, undefined, reject));
@@ -272,7 +282,36 @@ const Scene3D = (() => {
     Object.keys(clips).forEach((name) => { actions[name] = mixer.clipAction(clips[name]); });
     const idle = actions[HOST_CLIPS.idle];
     idle.play();
-    host = { group, mixer, actions, current: idle, backAt: 0, last: performance.now() };
+    // Pas d'os de mâchoire dans le modèle : une petite bouche sombre, accrochée à la tête,
+    // s'ouvre et se ferme pendant que la voix parle (sans suivre les syllabes).
+    let head = null;
+    model.traverse((c) => { if (c.isBone && /Head$/.test(c.name)) head = c; });
+    let mouth = null;
+    if (head) {
+      mouth = new THREE.Mesh(new THREE.CircleGeometry(1, 24),
+        new THREE.MeshBasicMaterial({ color: 0x2e0709, polygonOffset: true, polygonOffsetFactor: -2 }));
+      mouth.position.set(MOUTH.x, MOUTH.y, MOUTH.z);
+      mouth.scale.set(MOUTH.w, 0.001, 1);
+      mouth.visible = false;
+      head.add(mouth);
+    }
+    host = { group, mixer, actions, current: idle, backAt: 0, last: performance.now(), head, mouth, open: 0, face: 0, headRel: new THREE.Quaternion() };
+    if (head) {
+      // orientation de la tête dans la pose de base, par rapport au personnage
+      group.updateMatrixWorld(true);
+      const gq = new THREE.Quaternion(); group.getWorldQuaternion(gq);
+      head.getWorldQuaternion(host.headRel);
+      host.headRel.premultiply(gq.invert());
+    }
+    model.traverse((c) => {
+      if (!c.isBone) return;
+      if (/LeftHandMiddle1$/.test(c.name)) host.handL = c;
+      if (/RightHandMiddle1$/.test(c.name)) host.handR = c;
+    });
+    host.scale = s;
+    host.talkClip = TALK_CLIPS[0];
+    host.scrollMode = false;
+    if (host.handL && host.handR) host.scroll = buildScroll(s);
   }
 
   function playHost(type) {
@@ -291,20 +330,156 @@ const Scene3D = (() => {
     host.backAt = now + Math.min(def.max, next.getClip().duration * 1000);
   }
 
+  function fadeTo(action, dur) {
+    action.reset();
+    action.setLoop(THREE.LoopRepeat, Infinity);
+    action.enabled = true;
+    action.setEffectiveWeight(1);
+    action.play();
+    action.crossFadeFrom(host.current, dur, false);
+    host.current = action;
+  }
+
   function updateRiggedHost(now) {
     const dt = Math.min((now - host.last) / 1000, 0.1);
     host.last = now;
-    const idle = host.actions[HOST_CLIPS.idle];
-    if (host.current !== idle && now >= host.backAt) {
-      idle.reset();
-      idle.setLoop(THREE.LoopRepeat, Infinity);
-      idle.enabled = true;
-      idle.setEffectiveWeight(1);
-      idle.play();
-      idle.crossFadeFrom(host.current, 0.4, false);
-      host.current = idle;
+    // Pose de repos : parchemin ouvert pendant une question, gestes de parole
+    // quand il parle, sinon l'attente.
+    if (now >= host.backAt) {
+      let rest = host.actions[HOST_CLIPS.idle];
+      if (host.scrollMode && host.actions[READ_CLIP]) rest = host.actions[READ_CLIP];
+      else if (talking && host.actions[host.talkClip]) rest = host.actions[host.talkClip];
+      if (host.current !== rest) fadeTo(rest, 0.4);
     }
     host.mixer.update(dt);
+    if (host.scroll) updateScroll(now);
+    if (host.mouth) {
+      // Ouverture qui varie comme une parole : deux ondes mélangées, avec de courtes fermetures.
+      const t = now / 1000;
+      let target = 0;
+      if (talking) {
+        const w = 0.5 + 0.5 * Math.sin(t * 17) * Math.sin(t * 5.3 + 1.1);
+        target = Math.max(0, w * 1.25 - 0.15);
+      }
+      host.open += (target - host.open) * Math.min(1, dt * 22);
+      host.mouth.visible = host.open > 0.04;
+      host.mouth.scale.y = Math.max(0.001, MOUTH.h * host.open);
+      // Quand il parle, il regarde la salle (l'attente lui fait tourner la tête)
+      // avec un petit hochement. L'animation réécrit la tête à chaque image.
+      host.face += ((talking ? 1 : 0) - host.face) * Math.min(1, dt * 4);
+      if (host.face > 0.01) {
+        NOD.set(-0.05 + Math.sin(t * 3.1) * 0.05, Math.sin(t * 1.7) * 0.06, 0);
+        // orientation voulue dans le monde = celle de la pose de base par rapport au personnage
+        host.group.getWorldQuaternion(QA);
+        QA.multiply(host.headRel).multiply(NODQ.setFromEuler(NOD));
+        host.head.parent.updateWorldMatrix(true, false);
+        host.head.parent.getWorldQuaternion(QB);
+        QA.premultiply(QB.invert());
+        // avec le parchemin, il alterne entre le texte et la salle
+        const w = host.scrollMode ? 0.35 + 0.35 * Math.sin(t * 0.9) : 0.9;
+        host.head.quaternion.slerp(QA, host.face * w);
+      }
+    }
+  }
+
+
+  // ---------- Parchemin ----------
+  // Dessiné ici (Meshy ne fait que le mouvement des bras) : deux rouleaux tenus
+  // dans les mains et le papier tendu entre eux. Quand il rapproche les mains,
+  // le parchemin se referme ; un nouveau motif apparaît à chaque question.
+  const SCROLL_SYMBOLS = ['☪', '؟', '★', '🏮', '۞'];
+  let scrollCount = 0;
+
+  function drawParchment(ctx, W, H, n) {
+    const g = ctx.createLinearGradient(0, 0, W, 0);
+    g.addColorStop(0, '#d9be86'); g.addColorStop(0.15, '#f3e2b8');
+    g.addColorStop(0.85, '#f3e2b8'); g.addColorStop(1, '#d9be86');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    // taches légères de vieux papier
+    for (let i = 0; i < 18; i++) {
+      ctx.fillStyle = `rgba(150,110,50,${0.04 + ((i * 37 + n * 11) % 7) / 120})`;
+      ctx.beginPath();
+      ctx.arc(((i * 97 + n * 53) % W), ((i * 61 + n * 29) % H), 10 + (i * 13) % 30, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.strokeStyle = '#a0742f'; ctx.lineWidth = 6;
+    ctx.strokeRect(18, 14, W - 36, H - 28);
+    ctx.lineWidth = 2; ctx.strokeRect(28, 24, W - 56, H - 48);
+    ctx.fillStyle = '#7a4f1c';
+    ctx.font = `bold ${Math.round(H * 0.5)}px serif`;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(SCROLL_SYMBOLS[n % SCROLL_SYMBOLS.length], W / 2, H / 2 + 6);
+  }
+
+  function buildScroll(s) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512; canvas.height = 256;
+    const ctx = canvas.getContext('2d');
+    drawParchment(ctx, 512, 256, 0);
+    const tex = new THREE.CanvasTexture(canvas);
+    const H = 0.24 * s;
+    const paper = new THREE.Mesh(new THREE.PlaneGeometry(1, H),
+      new THREE.MeshStandardMaterial({ map: tex, side: THREE.DoubleSide, roughness: 0.9 }));
+    const wood = new THREE.MeshStandardMaterial({ color: 0x7a4a22, roughness: 0.6 });
+    const gold = new THREE.MeshStandardMaterial({ color: 0xd4a23a, metalness: 0.6, roughness: 0.35 });
+    const roller = () => {
+      const r = new THREE.Group();
+      const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.016 * s, 0.016 * s, H * 1.12, 12), wood);
+      const roll = new THREE.Mesh(new THREE.CylinderGeometry(0.026 * s, 0.026 * s, H, 16),
+        new THREE.MeshStandardMaterial({ color: 0xe9d3a0, roughness: 0.9 }));
+      r.add(rod, roll);
+      [1, -1].forEach((k) => {
+        const knob = new THREE.Mesh(new THREE.SphereGeometry(0.022 * s, 12, 10), gold);
+        knob.position.y = k * H * 0.58;
+        r.add(knob);
+      });
+      r.traverse((m) => { if (m.isMesh) m.castShadow = true; });
+      return r;
+    };
+    const group = new THREE.Group();
+    const rollL = roller(), rollR = roller();
+    group.add(paper, rollL, rollR);
+    group.visible = false;
+    scene.add(group);
+    return { group, paper, rollL, rollR, ctx, tex, s, swapped: true, show: 0 };
+  }
+
+  const SC_L = new THREE.Vector3(), SC_R = new THREE.Vector3(), SC_X = new THREE.Vector3(),
+    SC_Y = new THREE.Vector3(), SC_Z = new THREE.Vector3(), SC_F = new THREE.Vector3(), SC_M = new THREE.Matrix4();
+
+  function updateScroll(now) {
+    const sc = host.scroll;
+    const name = host.current.getClip().name;
+    const holding = host.scrollMode && (name === READ_CLIP || name === HOST_CLIPS.question.clip);
+    host.handL.getWorldPosition(SC_L);
+    host.handR.getWorldPosition(SC_R);
+    const dist = SC_L.distanceTo(SC_R);
+    const maxW = 0.62 * sc.s;
+    sc.show += ((holding && dist < maxW ? 1 : 0) - sc.show) * 0.2;
+    sc.group.visible = sc.show > 0.05;
+    if (!sc.group.visible) return;
+    // Mains presque jointes pendant l'échange : on passe au parchemin suivant.
+    if (name === HOST_CLIPS.question.clip && !sc.swapped && dist < 0.12 * sc.s) {
+      scrollCount++;
+      drawParchment(sc.ctx, 512, 256, scrollCount);
+      sc.tex.needsUpdate = true;
+      sc.swapped = true;
+    }
+    // Repère : x d'une main à l'autre (de gauche à droite vu de la salle),
+    // y vers le haut, z vers la salle.
+    host.group.getWorldDirection(SC_F);
+    SC_X.subVectors(SC_R, SC_L).normalize();
+    SC_Y.set(0, 1, 0).addScaledVector(SC_X, -SC_X.y).normalize();
+    SC_Z.crossVectors(SC_X, SC_Y);
+    if (SC_Z.dot(SC_F) < 0) { SC_X.negate(); SC_Z.crossVectors(SC_X, SC_Y); }
+    SC_M.makeBasis(SC_X, SC_Y, SC_Z);
+    sc.group.quaternion.setFromRotationMatrix(SC_M);
+    sc.group.position.addVectors(SC_L, SC_R).multiplyScalar(0.5).addScaledVector(SC_Z, 0.03 * sc.s);
+    const w = Math.max(0.001, dist - 0.05 * sc.s);
+    sc.paper.scale.x = w;
+    sc.rollL.position.set(-dist / 2, 0, 0);
+    sc.rollR.position.set(dist / 2, 0, 0);
+    sc.group.scale.setScalar(Math.min(1, sc.show * 1.2));
   }
 
   async function buildHost() {
@@ -630,6 +805,10 @@ const Scene3D = (() => {
     },
 
     setActiveTeam(i) { activeTeam = i; },
+    setTalking(on) {
+      if (on && !talking && host && host.mixer) host.talkClip = TALK_CLIPS[Math.floor(Math.random() * TALK_CLIPS.length)];
+      talking = !!on;
+    },
     setHallLanterns(goal, lit) { if (ready) setHallLanterns(goal, lit); },
     setColor(color) { if (ready) setLanternColor(color); },
 
@@ -637,10 +816,19 @@ const Scene3D = (() => {
     // 'sad' (mauvaise), 'finale' (fin de partie)
     react(type) {
       if (!ready) return;
-      const durations = { talk: 400, hello: 400, happy: 900, sad: 600, finale: 1800 };
-      startAnim(type === 'hello' ? 'talk' : type, durations[type] || 500);
-      if (host && host.mixer) playHost(type);
-      else if (host) host.anim = { type, start: performance.now(), duration: { talk: 700, happy: 1100, sad: 900, finale: 2200 }[type] || 600 };
+      // 'question' : nouvelle question (il change de parchemin) ; 'clue' : nouvel indice.
+      const lanternType = (type === 'hello' || type === 'question' || type === 'clue') ? 'talk' : type;
+      const durations = { talk: 400, happy: 900, sad: 600, finale: 1800 };
+      startAnim(lanternType, durations[lanternType] || 500);
+      if (host && host.mixer) {
+        if (type === 'clue') return;            // il continue de lire son parchemin
+        if (type === 'question') { host.scrollMode = true; if (host.scroll) host.scroll.swapped = false; }
+        else if (type !== 'sad') host.scrollMode = false;
+        playHost(type);
+        return;
+      }
+      if (type === 'question' || type === 'clue') type = 'talk';
+      if (host) host.anim = { type, start: performance.now(), duration: { talk: 700, happy: 1100, sad: 900, finale: 2200 }[type] || 600 };
     },
 
     show() { if (container) container.style.display = 'block'; onResize(); },

@@ -376,7 +376,7 @@ function startQuestion() {
   if (Scene3D.isReady()) {
     Scene3D.setColor(round.color);
     Scene3D.setActiveTeam(m.answering);
-    Scene3D.react('talk');
+    Scene3D.react('question');
   }
   if (m.phase === 'answer') startTimer();
   else { stopTimer(); state.timeLeft = null; render(); }
@@ -614,7 +614,7 @@ function nextClue() {
   remember();
   m.cluesShown++;
   Voice.sayText(m.question.clues[m.cluesShown - 1]);
-  if (Scene3D.isReady()) Scene3D.react('talk');
+  if (Scene3D.isReady()) Scene3D.react('clue');
   render();
 }
 
