@@ -445,7 +445,8 @@ const Scene3D = (() => {
   }
 
   const SC_L = new THREE.Vector3(), SC_R = new THREE.Vector3(), SC_X = new THREE.Vector3(),
-    SC_Y = new THREE.Vector3(), SC_Z = new THREE.Vector3(), SC_F = new THREE.Vector3(), SC_M = new THREE.Matrix4();
+    SC_Y = new THREE.Vector3(), SC_Z = new THREE.Vector3(), SC_F = new THREE.Vector3(), SC_M = new THREE.Matrix4(),
+    SC_T = new THREE.Vector3(), SC_C = new THREE.Vector3(), SC_D = new THREE.Vector3();
 
   function updateScroll(now) {
     const sc = host.scroll;
@@ -474,11 +475,28 @@ const Scene3D = (() => {
     if (SC_Z.dot(SC_F) < 0) { SC_X.negate(); SC_Z.crossVectors(SC_X, SC_Y); }
     SC_M.makeBasis(SC_X, SC_Y, SC_Z);
     sc.group.quaternion.setFromRotationMatrix(SC_M);
-    sc.group.position.addVectors(SC_L, SC_R).multiplyScalar(0.5).addScaledVector(SC_Z, 0.03 * sc.s);
-    const w = Math.max(0.001, dist - 0.05 * sc.s);
-    sc.paper.scale.x = w;
-    sc.rollL.position.set(-dist / 2, 0, 0);
-    sc.rollR.position.set(dist / 2, 0, 0);
+    // Les mains tiennent le haut des rouleaux : le papier pend un peu sous les mains.
+    sc.group.position.addVectors(SC_L, SC_R).multiplyScalar(0.5)
+      .addScaledVector(SC_Z, -0.02 * sc.s).addScaledVector(SC_Y, -0.07 * sc.s);
+    // Et il ne doit jamais cacher le visage : vu de la caméra, le haut du parchemin
+    // reste sous le menton (sinon on ne voit plus la bouche bouger).
+    if (host.head) {
+      SC_T.copy(sc.group.position).addScaledVector(SC_Y, 0.13 * sc.s).project(camera);
+      SC_C.set(0, 0.045, 0.2); host.head.localToWorld(SC_C);
+      const chinY = SC_C.project(camera).y;
+      if (SC_T.y > chinY) {
+        // hauteur à l'écran d'un mètre de descente à cette distance
+        SC_D.copy(sc.group.position).project(camera);
+        SC_C.copy(sc.group.position); SC_C.y -= 1; SC_C.project(camera);
+        const perUnit = SC_D.y - SC_C.y;
+        if (perUnit > 1e-6) sc.group.position.y -= (SC_T.y - chinY) / perUnit;
+      }
+    }
+    // Rouleaux dans le creux des mains, papier juste entre les deux, derrière les doigts.
+    const half = Math.max(0, dist / 2 - 0.025 * sc.s);
+    sc.paper.scale.x = Math.max(0.001, half * 2 - 0.03 * sc.s);
+    sc.rollL.position.set(-half, 0, 0);
+    sc.rollR.position.set(half, 0, 0);
     sc.group.scale.setScalar(Math.min(1, sc.show * 1.2));
   }
 
