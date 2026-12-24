@@ -873,6 +873,84 @@ const Scene3D = (() => {
 
   // ---------- Décor ----------
 
+  // Mur à arches brisées, claveaux rouges et crème, frise d'étoiles et merlons.
+  // Origine : au milieu, à la hauteur du haut des colonnes.
+  function buildArcade(bays, span) {
+    const T = tileSize;
+    const a = span * 0.4;           // demi-largeur de l'ouverture
+    const R = a * 1.25;             // chaque côté de l'arche est un arc de cercle
+    const ring = T * 0.12;          // épaisseur des claveaux
+    const wallTop = T * 0.8, friezeTop = T * 0.98;
+    const halfW = (bays * span) / 2 + T * 0.2;
+    const group = new THREE.Group();
+
+    // Point de l'arche : side = -1 ou 1, u = 0 (sur la colonne) à 1 (la pointe)
+    const archPoint = (cx, side, u, out) => {
+      const r = R + out;
+      const angle = u * Math.acos((R - a) / r);
+      return new THREE.Vector2(cx + side * (r * Math.cos(angle) - (R - a)), r * Math.sin(angle));
+    };
+    const rect = (x1, y1, x2, y2) => new THREE.Shape([[x1, y1], [x2, y1], [x2, y2], [x1, y2]].map(([x, y]) => new THREE.Vector2(x, y)));
+    const star = (cx, cy, r) => new THREE.Shape(Array.from({ length: 16 }, (_, i) => {
+      const k = i % 2 ? r * 0.72 : r;
+      return new THREE.Vector2(cx + k * Math.cos(i * Math.PI / 8), cy + k * Math.sin(i * Math.PI / 8));
+    }));
+    // Toutes les formes d'une même couleur font un seul objet
+    const add = (shapes, depth, color, opts = {}) => {
+      const mesh = new THREE.Mesh(
+        new THREE.ExtrudeGeometry(shapes, { depth, bevelEnabled: false }),
+        new THREE.MeshStandardMaterial({ color, roughness: 0.8, ...opts })
+      );
+      mesh.position.z = -depth / 2;
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      group.add(mesh);
+    };
+
+    const wall = [], cream = [], red = [], gold = [], merlons = [];
+    const STONES = 7;               // claveaux de chaque côté
+    for (let b = 0; b < bays; b++) {
+      const cx = (b - (bays - 1) / 2) * span;
+      const x1 = b === 0 ? -halfW : cx - span / 2;
+      const x2 = b === bays - 1 ? halfW : cx + span / 2;
+      const outline = [new THREE.Vector2(x1, 0), new THREE.Vector2(x1, wallTop), new THREE.Vector2(x2, wallTop), new THREE.Vector2(x2, 0)];
+      for (let i = 0; i <= 16; i++) outline.push(archPoint(cx, 1, i / 16, 0));
+      for (let i = 15; i >= 0; i--) outline.push(archPoint(cx, -1, i / 16, 0));
+      wall.push(new THREE.Shape(outline));
+      [-1, 1].forEach((side) => {
+        for (let k = 0; k < STONES; k++) {
+          const us = [0, 0.5, 1].map((t) => (k + t) / STONES);
+          (k % 2 ? cream : red).push(new THREE.Shape([
+            ...us.map((u) => archPoint(cx, side, u, 0)),
+            ...us.reverse().map((u) => archPoint(cx, side, u, ring))
+          ]));
+        }
+      });
+    }
+    // Une étoile entre deux arches, puis la frise
+    for (let b = 1; b < bays; b++) gold.push(star((b - bays / 2) * span, T * 0.6, T * 0.09));
+    const count = bays * 5;
+    for (let i = 0; i < count; i++) gold.push(star(((i + 0.5) / count * 2 - 1) * halfW, (wallTop + friezeTop) / 2, T * 0.062));
+    const trims = [rect(-halfW, wallTop - T * 0.015, halfW, wallTop + T * 0.015), rect(-halfW, friezeTop - T * 0.015, halfW, friezeTop + T * 0.02)];
+    const teeth = bays * 4, w = (2 * halfW) / teeth;
+    for (let i = 0; i < teeth; i++) {
+      const x = -halfW + (i + 0.5) * w, y = friezeTop;
+      merlons.push(new THREE.Shape([[-0.4, 0], [0.4, 0], [0.4, 0.07], [0.22, 0.07], [0.22, 0.13], [0, 0.19], [-0.22, 0.13], [-0.22, 0.07], [-0.4, 0.07]]
+        .map(([px, py]) => new THREE.Vector2(x + px * w, y + py * T))));
+    }
+
+    const GOLDEN = { emissive: 0x6b4a10 };
+    add(wall, T * 0.2, 0xe6cfa4);
+    add([rect(-halfW, wallTop, halfW, friezeTop)], T * 0.2, 0x14524f);
+    add(cream, T * 0.26, 0xf6e8cc);
+    add(red, T * 0.26, 0xa63f26);
+    add(gold, T * 0.23, GOLD, GOLDEN);
+    add(trims, T * 0.25, GOLD, GOLDEN);
+    group.children[group.children.length - 1].castShadow = false;   // sinon : un trait noir sur le mur
+    add(merlons, T * 0.12, 0xe6cfa4);
+    return group;
+  }
+
   async function buildHall() {
     const [floor, column] = await Promise.all([
       loadModel('arena', 'floor.glb'),
@@ -897,33 +975,18 @@ const Scene3D = (() => {
     const stone = 0xfff8ec;
     const colH = tileSize * 1.7;
 
-    // Arcades : colonnes au fond et sur les côtés, reliées par des arcs
-    const archMat = new THREE.MeshStandardMaterial({ color: stone, roughness: 0.8 });
-    function addArcade(points, rotY) {
-      points.forEach(([x, z]) => {
-        const col = cloneScaledToHeight(column, stone, colH);
-        col.scale.x *= 0.7;
-        col.scale.z *= 0.7;
-        col.position.set(x, 0, z);
-        scene.add(col);
-      });
-      for (let i = 0; i < points.length - 1; i++) {
-        const [x1, z1] = points[i];
-        const [x2, z2] = points[i + 1];
-        const span = Math.hypot(x2 - x1, z2 - z1);
-        const arch = new THREE.Mesh(
-          new THREE.TorusGeometry(span / 2, tileSize * 0.09, 8, 24, Math.PI),
-          archMat
-        );
-        arch.position.set((x1 + x2) / 2, colH, (z1 + z2) / 2);
-        arch.rotation.y = rotY;
-        arch.castShadow = true;
-        scene.add(arch);
-      }
+    // Arcade du fond : des colonnes qui portent un mur percé d'arches brisées
+    const bays = 4;
+    for (let i = 0; i <= bays; i++) {
+      const col = cloneScaledToHeight(column, stone, colH);
+      col.scale.x *= 0.7;
+      col.scale.z *= 0.7;
+      col.position.set(-edge + (i * 2 * edge) / bays, 0, -edge);
+      scene.add(col);
     }
-    const backPts = [];
-    for (let i = 0; i <= 4; i++) backPts.push([-edge + (i * 2 * edge) / 4, -edge]);
-    addArcade(backPts, 0);
+    const arcade = buildArcade(bays, (2 * edge) / bays);
+    arcade.position.set(0, colH, -edge);
+    scene.add(arcade);
 
     // Emplacements des lanternes de la salle (objectif commun) : le long du
     // fond, puis sur les côtés en avançant vers la caméra.
@@ -944,10 +1007,11 @@ const Scene3D = (() => {
     scene.add(new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0xfff4d0, size: tileSize * 0.05 })));
 
     // Croissant de lune : un disque clair en partie caché par un disque couleur du ciel
-    const moonR = tileSize * 0.5;
+    // On le voit à travers une arche.
+    const moonR = tileSize * 0.36;
     const moonZ = -edge - tileSize * 3;
     const moon = new THREE.Mesh(new THREE.CircleGeometry(moonR, 40), new THREE.MeshBasicMaterial({ color: 0xfff1b0, fog: false }));
-    moon.position.set(-tileSize * 2.6, tileSize * 3.3, moonZ);
+    moon.position.set(-tileSize * 2.6, tileSize * 2.05, moonZ);
     scene.add(moon);
     const shade = new THREE.Mesh(new THREE.CircleGeometry(moonR * 0.85, 40), new THREE.MeshBasicMaterial({ color: 0x170d2c, fog: false }));
     shade.position.set(moon.position.x + moonR * 0.4, moon.position.y + moonR * 0.15, moonZ + 0.01);
