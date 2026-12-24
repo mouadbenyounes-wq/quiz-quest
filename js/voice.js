@@ -1,4 +1,4 @@
-// Voix du présentateur : des MP3 enregistrés à l'avance avec ElevenLabs (voix « Mohammed »),
+// Voix du présentateur : des MP3 enregistrés à l'avance avec ElevenLabs (voix « Vieux sage - Quiz Quest »),
 // un fichier par question, par indice et par petite phrase (assets/voix/<id>.mp3).
 // Si un fichier manque (question ajoutée dans l'éditeur…), le jeu continue en silence.
 const Voice = (() => {

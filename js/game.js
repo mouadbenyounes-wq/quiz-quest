@@ -750,8 +750,22 @@ function render() {
     if (el) el.focus();
     state.focusAfterRender = null;
   }
+  syncBubble();
   publish();
 }
+
+// Dit à la scène 3D où s'arrête la bulle, pour qu'elle garde le visage du présentateur dessous.
+// offsetTop plutôt que getBoundingClientRect : l'animation d'apparition ne fausse pas la mesure.
+function syncBubble() {
+  const bubble = document.querySelector('.team-question');
+  let bottom = 0;
+  if (bubble) {
+    bottom = bubble.offsetHeight + 20 - window.scrollY; // 20 : la pointe de la bulle et un peu d'air
+    for (let el = bubble; el; el = el.offsetParent) bottom += el.offsetTop;
+  }
+  Scene3D.setClearTop(bottom);
+}
+window.addEventListener('resize', syncBubble);
 
 const toggleBtn = (action, attrs, active, label) =>
   `<button data-action="${action}" ${attrs} class="menu-toggle-btn ${active ? 'active' : ''}">${label}</button>`;
@@ -909,9 +923,8 @@ function renderMatch() {
     const pts = m.phase === 'steal' ? round.steal(m) : round.points(m);
     bubble = `
     <div class="speech-bubble team-question qsj">
-      <div class="qsj-title">Qui suis-je ? ${revealed ? '' : `<span class="qsj-points">vaut ${pts} pt${pts > 1 ? 's' : ''}</span>`}</div>
+      <div class="qsj-title"><span>Qui suis-je ?</span> ${m.phase === 'answer' && m.cluesShown < q.clues.length ? `<button class="btn-secondary qsj-next" data-action="clue">Indice suivant (I)</button>` : ''} ${revealed ? '' : `<span class="qsj-points">vaut ${pts} pt${pts > 1 ? 's' : ''}</span>`}</div>
       <ol class="qsj-clues">${q.clues.slice(0, m.cluesShown).map((c) => `<li>${escapeHtml(c)}</li>`).join('')}</ol>
-      ${m.phase === 'answer' && m.cluesShown < q.clues.length ? `<button class="btn-secondary qsj-next" data-action="clue">Indice suivant (I)</button>` : ''}
     </div>`;
   }
 

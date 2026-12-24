@@ -267,6 +267,93 @@ const Scene3D = (() => {
   const TALK_CLIPS = SEATED ? ['Assis_parler', 'Sitting_Answering_Questions']
     : ['Talk_with_Hands_Open', 'Talk_Passionately', 'Talk_with_Left_Hand_Raised', 'Talk_with_Right_Hand_Open'];
 
+  // Attente debout. Celle de Meshy (« Idle ») regarde de tous les côtés ; figée, il
+  // ressemble à une statue. On prend donc le vrai mouvement d'un clip de parole pour
+  // les jambes, le bassin et le dos, joué au ralenti, et on garde les bras relâchés
+  // de « Idle » avec juste un peu (ARMS) du geste d'origine.
+  const WAIT = { from: 'Talk_with_Hands_Open', arms: 'Idle', ARMS: 0.2, speed: 0.45 };
+  function buildWaitClip(clips) {
+    const move = clips[WAIT.from], pose = clips[WAIT.arms];
+    if (!move || !pose) return null;
+    const tracks = move.tracks.map((tr) => {
+      const track = tr.clone();
+      if (!/(Shoulder|Arm|Hand)[^.]*\.quaternion$/.test(tr.name)) return track;
+      const rest = pose.tracks.find((p) => p.name === tr.name);
+      if (!rest) return track;
+      const q0 = new THREE.Quaternion().fromArray(rest.values, 0), q = new THREE.Quaternion();
+      for (let i = 0; i < track.values.length; i += 4) {
+        q.fromArray(track.values, i);
+        q0.clone().slerp(q, WAIT.ARMS).toArray(track.values, i);
+      }
+      return track;
+    });
+    return new THREE.AnimationClip('Attente', move.duration, tracks);
+  }
+
+  // Clignement : le modèle n'a pas de paupières, on les dessine sur la texture, dans
+  // le shader. Yeux repérés dans la pose de base du modèle (unités du fichier).
+  const EYES = { x: 0.091, y: 1.5676, rx: 0.051, ry: 0.041 };
+  const lid = { value: 0 };   // 0 = yeux ouverts, 1 = fermés
+  let blinkAt = 0;
+  function addEyelids(mat) {
+    const skin = { value: new THREE.Color(0xb23e1e) };
+    mat.onBeforeCompile = (sh) => {
+      sh.uniforms.uLid = lid;
+      sh.uniforms.uSkin = skin;
+      sh.vertexShader = 'varying vec3 vBase;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vBase = position;');
+      sh.fragmentShader = 'varying vec3 vBase; uniform float uLid; uniform vec3 uSkin;\n' + sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+        vec2 e = (vec2(abs(vBase.x), vBase.y) - vec2(${EYES.x}, ${EYES.y})) / vec2(${EYES.rx}, ${EYES.ry});
+        ${Sage.HAIR_GLSL}
+        if (uLid > 0.0 && vBase.z > 0.0) {
+          float edge = 1.0 - 1.75 * uLid + 0.25 * e.x * e.x;      // bord de la paupière, un peu courbe
+          if (dot(e, e) < 1.0 && e.y > edge) diffuseColor.rgb = e.y < edge + 0.13 ? uSkin * 0.12 : uSkin;
+        }`);
+    };
+  }
+  function updateBlink(now) {
+    if (now > blinkAt + 220) blinkAt = now + (Math.random() < 0.15 ? 120 : 1800 + Math.random() * 3200);
+    const p = (now - blinkAt) / 220;                 // fermeture rapide, ouverture plus douce
+    lid.value = p <= 0 || p >= 1 ? 0 : p < 0.35 ? p / 0.35 : p < 0.5 ? 1 : (1 - p) / 0.5;
+  }
+
+  // Les animations Meshy le font descendre un peu : ses pieds rentraient dans l'estrade.
+  // On suit quelques points de ses semelles et on le remonte pour que le plus bas
+  // touche juste le tapis (jamais l'inverse : quand il saute, il saute).
+  const RUG_TOP = 0.004;   // dessus du tapis, en unités de H (voir buildChair)
+  const SOLE = new THREE.Vector3();
+  function findSoles(model) {
+    let skin = null;
+    model.traverse((c) => { if (c.isSkinnedMesh) skin = c; });
+    if (!skin) return null;
+    const pos = skin.geometry.attributes.position;
+    skin.geometry.computeBoundingBox();
+    const { min, max } = skin.geometry.boundingBox;
+    const limit = min.y + (max.y - min.y) * 0.007;
+    const best = {};   // pour chaque pied, le point extrême dans 8 directions
+    for (let i = 0; i < pos.count; i++) {
+      if (pos.getY(i) > limit) continue;
+      const x = pos.getX(i), z = pos.getZ(i);
+      for (let d = 0; d < 8; d++) {
+        const key = (x > 0 ? 'g' : 'd') + d;
+        const v = x * Math.cos(d * Math.PI / 4) + z * Math.sin(d * Math.PI / 4);
+        if (!best[key] || v > best[key].v) best[key] = { v, i };
+      }
+    }
+    return { model, skin, baseY: model.position.y, points: [...new Set(Object.values(best).map((b) => b.i))] };
+  }
+  function plantFeet() {
+    const { model, skin, baseY, points } = host.soles;
+    model.position.y = baseY;
+    host.group.updateMatrixWorld(true);
+    let low = Infinity;
+    for (const i of points) {
+      SOLE.fromBufferAttribute(skin.geometry.attributes.position, i);
+      skin.boneTransform(i, SOLE);
+      low = Math.min(low, SOLE.applyMatrix4(skin.matrixWorld).y);
+    }
+    model.position.y = baseY + Math.max(0, host.group.position.y + RUG_TOP * host.H - low);
+  }
+
   function loadGltf(pack, file) {
     return new Promise((resolve, reject) => loader.load(PACKS[pack] + file, resolve, undefined, reject));
   }
@@ -275,6 +362,8 @@ const Scene3D = (() => {
     const gltf = await loadGltf('host', SEATED ? 'presentateur-anime.glb' : 'presentateur-debout.glb');
     const clips = {};
     gltf.animations.forEach((c) => { clips[c.name] = c; });
+    const wait = SEATED ? null : buildWaitClip(clips);
+    if (wait) { clips[wait.name] = wait; HOST_CLIPS.idle = wait.name; }
     if (!clips[HOST_CLIPS.idle]) throw new Error('animation assise absente');
     const model = gltf.scene;
     const H = SEATED_H();
@@ -285,6 +374,7 @@ const Scene3D = (() => {
       if (!c.isMesh) return;
       c.castShadow = true;
       c.frustumCulled = false;   // la boîte de base ne suit pas les bras
+      if (!SEATED) addEyelids(c.material);
     });
     model.scale.setScalar(s);
     model.position.y = -box.min.y * s;
@@ -297,8 +387,12 @@ const Scene3D = (() => {
     Object.keys(clips).forEach((name) => { actions[name] = mixer.clipAction(clips[name]); });
     const idle = actions[HOST_CLIPS.idle];
     idle.play();
-    let head = null;
-    model.traverse((c) => { if (c.isBone && /Head$/.test(c.name)) head = c; });
+    let head = null, chest = null;
+    model.traverse((c) => {
+      if (c.isBone && /Head$/.test(c.name)) head = c;
+      if (c.isBone && /Spine1$/.test(c.name)) chest = c;
+    });
+    if (!SEATED && head) model.traverse((c) => { if (c.isSkinnedMesh) Sage.dress(c, head); });
     // Pose de repos (bras tendus, poignets droits) des poignets et des pouces,
     // lue dans le squelette : les animations générées les tordent trop.
     const wrists = [];
@@ -315,7 +409,7 @@ const Scene3D = (() => {
         wrists.push({ bone: b, rest: q, max: m * Math.PI / 180 });
       });
     });
-    host = { group, mixer, actions, current: idle, backAt: 0, last: performance.now(), head, face: 0, headRel: new THREE.Quaternion(), wrists };
+    host = { group, mixer, actions, current: idle, backAt: 0, last: performance.now(), head, chest, chestQ: chest && chest.quaternion.clone(), face: 0, headRel: new THREE.Quaternion(), wrists };
     if (head) {
       // orientation de la tête dans la pose de base, par rapport au personnage
       group.updateMatrixWorld(true);
@@ -326,6 +420,7 @@ const Scene3D = (() => {
     // Bras gauche / droit, pour poser les mains sur les genoux quand il attend.
     host.arms = [];
     host.H = H;
+    host.soles = SEATED ? null : findSoles(model);
     host.lapW = SEATED ? 1 : 0;
     [['Left', 1], ['Right', -1]].forEach(([side, sx]) => {
       const arm = {};
@@ -528,15 +623,24 @@ const Scene3D = (() => {
   function updateRiggedHost(now) {
     const dt = Math.min((now - host.last) / 1000, 0.1);
     host.last = now;
+    updateBlink(now);
+    // Rythme de l'attente un peu irrégulier, pour ne pas se balancer comme un métronome.
+    if (!SEATED) host.actions[HOST_CLIPS.idle].timeScale = WAIT.speed * (1 + 0.4 * Math.sin(now / 2900) * Math.sin(now / 4700));
     // Pose de repos : gestes de parole quand il parle, sinon l'attente.
     if (now >= host.backAt) {
       let rest = host.actions[HOST_CLIPS.idle];
       if (talking && host.actions[host.talkClip]) rest = host.actions[host.talkClip];
       if (host.current !== rest) fadeTo(rest, 0.4);
     }
+    // Respiration : un léger mouvement du buste ajouté à l'animation. On remet d'abord
+    // la pose d'origine, car le mixeur ne réécrit pas un os qui n'a pas bougé.
+    if (host.chest) host.chest.quaternion.copy(host.chestQ);
     host.mixer.update(dt);
-    // Quand il attend (ou secoue la tête), ses mains sont posées sur ses
-    // genoux, devant sa robe, au lieu d'être cachées dessous.
+    if (host.chest) {
+      host.chestQ.copy(host.chest.quaternion);
+      host.chest.quaternion.multiply(NODQ.setFromEuler(NOD.set(Math.sin(now / 650) * 0.018, 0, 0)));
+    }
+    if (host.soles) plantFeet();
     // Poignets et pouces : pas plus de 28° / 20° loin de la pose droite,
     // sinon les mains paraissent tordues quand il les montre.
     for (const w of host.wrists) {
@@ -550,18 +654,23 @@ const Scene3D = (() => {
     if (host.lapW > 0.01) handsOnLap(host.lapW);
     if (host.head) {
       const t = now / 1000;
-      // Quand il parle, il regarde la salle (l'attente lui fait tourner la tête)
-      // avec un petit hochement. L'animation réécrit la tête à chaque image.
-      host.face += ((talking ? 1 : 0) - host.face) * Math.min(1, dt * 4);
+      // Il regarde toujours la salle, avec un petit hochement quand il parle ;
+      // seules les réactions (bravo, dommage, victoire) bougent librement sa tête.
+      const facing = talking || (!SEATED && now >= host.backAt);
+      host.face += ((facing ? 1 : 0) - host.face) * Math.min(1, dt * 4);
       if (host.face > 0.01) {
-        NOD.set(-0.05 + Math.sin(t * 3.1) * 0.05, Math.sin(t * 1.7) * 0.06, 0);
+        // En attente, la tête vit doucement (2-3° au plus) et acquiesce de temps en temps.
+        const nodP = (t % 7.3) / 0.9;
+        const nod = nodP < 1 ? Math.sin(nodP * Math.PI) * 0.1 : 0;
+        if (talking) NOD.set(-0.05 + Math.sin(t * 3.1) * 0.05, 0, Math.sin(t * 1.3) * 0.03);
+        else NOD.set(nod + Math.sin(t * 0.83) * 0.025, Math.sin(t * 0.47) * 0.04, Math.sin(t * 0.61 + 1) * 0.04);
         // orientation voulue dans le monde = celle de la pose de base par rapport au personnage
         host.group.getWorldQuaternion(QA);
         QA.multiply(host.headRel).multiply(NODQ.setFromEuler(NOD));
         host.head.parent.updateWorldMatrix(true, false);
         host.head.parent.getWorldQuaternion(QB);
         QA.premultiply(QB.invert());
-        host.head.quaternion.slerp(QA, host.face * 0.9);
+        host.head.quaternion.slerp(QA, host.face);
       }
     }
   }
@@ -811,8 +920,36 @@ const Scene3D = (() => {
     podiums = [buildPodium(-tileSize * 1.6), buildPodium(tileSize * 1.6)];
   }
 
+  // ---------- Cadrage : le visage reste sous la bulle ----------
+
+  // La bulle de question est plus ou moins haute selon le texte et l'écran.
+  // game.js donne le bas de la bulle (en pixels) ; si la tête de l'animateur
+  // passe derrière, toute l'image descend doucement, juste ce qu'il faut.
+  let clearTop = 0;     // rien de l'animateur au-dessus de cette ligne (0 = pas de bulle)
+  let viewShift = 0;    // décalage actuel de l'image vers le bas, en pixels
+  const HEAD_TOP = new THREE.Vector3();
+
+  function applyViewShift() {
+    const w = container.clientWidth, h = container.clientHeight;
+    camera.setViewOffset(w, h, 0, -viewShift, w, h);
+  }
+
+  function updateViewShift(dt) {
+    let target = 0;
+    if (host && clearTop) {
+      HEAD_TOP.set(0, host.mixer ? DAIS_H() + host.H : HOST_H(), HOST_Z()).project(camera);
+      const headY = (1 - HEAD_TOP.y) / 2 * container.clientHeight - viewShift;
+      target = Math.max(0, clearTop - headY);
+    }
+    if (target === viewShift) return;
+    viewShift += (target - viewShift) * Math.min(1, dt / 150);
+    if (Math.abs(target - viewShift) < 0.5) viewShift = target;
+    applyViewShift();
+  }
+
   function tick() {
     const now = performance.now();
+    updateViewShift(now - lastTick);
     lastTick = now;
     updateLantern(now);
     updateHost(now);
@@ -826,7 +963,7 @@ const Scene3D = (() => {
     const w = container.clientWidth, h = container.clientHeight;
     if (!w || !h) return;
     camera.aspect = w / h;
-    camera.updateProjectionMatrix();
+    applyViewShift();
     renderer.setSize(w, h);
   }
 
@@ -890,6 +1027,7 @@ const Scene3D = (() => {
     },
 
     setActiveTeam(i) { activeTeam = i; },
+    setClearTop(px) { clearTop = px; },
     setTalking(on) {
       if (on && !talking && host && host.mixer) host.talkClip = TALK_CLIPS[Math.floor(Math.random() * TALK_CLIPS.length)];
       talking = !!on;

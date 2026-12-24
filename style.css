@@ -1446,10 +1446,10 @@ body:has(.team-screen) #fullscreen-toggle { top: auto; bottom: 16px; }
 
 .team-question.qsj { text-align: left; }
 .qsj-title { font-size: 1.2em; margin-bottom: 6px; display: flex; justify-content: space-between; gap: 10px; align-items: center; }
-.qsj-points { font-size: 0.6em; background: #6a1b9a; color: #fff; border-radius: 999px; padding: 4px 10px; }
+.qsj-points { white-space: nowrap; font-size: 0.6em; background: #6a1b9a; color: #fff; border-radius: 999px; padding: 4px 10px; }
 .qsj-clues { margin: 0; padding-left: 1.4em; font-size: 0.8em; }
 .qsj-clues li { margin: 4px 0; animation: pop-in 0.3s ease; }
-.qsj-next { margin-top: 8px; font-size: 0.7rem; }
+.qsj-next { margin: 0 0 0 auto; padding: 6px 12px; white-space: nowrap; }
 
 .choice-btn.hidden-choice { visibility: hidden; }
 .choices-grid.two-choices .choice-btn { text-align: center; font-size: clamp(1.4rem, 2.6vw, 2.2rem); }
@@ -1635,6 +1635,8 @@ body:has(.team-screen) #fullscreen-toggle { top: auto; bottom: 16px; }
   .timer-secs { font-size: 1.5rem; }
   .add-time-btn { font-size: 1.05rem; padding: 5px 12px; }
   .buzz-prompt { font-size: 1.2rem; }
+  .qsj-title { font-size: 1em; }
+  .qsj-next { font-size: 0.8rem; padding: 5px 8px; }
   .team-next { font-size: 1.1rem; padding: 9px 18px; }
   .team-undo { font-size: 0.95rem; padding: 8px 12px; }
 }
