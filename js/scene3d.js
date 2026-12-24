@@ -248,9 +248,8 @@ const Scene3D = (() => {
     idle: 'Idle',
     talk: { clip: 'Talk_with_Hands_Open', max: 3000 },
     hello: { clip: 'Wave_One_Hand', max: 3500 },
-    happy: { clip: ['Cheer_with_Both_Hands', 'Motivational_Cheer'], max: 2900 },
-    sad: { clip: 'Shrug', max: 2000 },
-    finale: { clip: 'Victory_Cheer', max: 9300 }
+    // 'happy' et 'finale' : il applaudit, voir CLAP (les « Cheer » de Meshy le font se tenir la tête).
+    sad: { clip: 'Shrug', max: 2000 }
   };
   // Assis : toutes les animations sont faites assis.
   const SEATED_CLIPS = {
@@ -532,7 +531,33 @@ const Scene3D = (() => {
     return chair;
   }
 
+  // Bonne réponse et fin de match, debout : il applaudit calmement en acquiesçant, par-dessus l'attente.
+  // Mains devant la poitrine, sous la pointe de la barbe (unités de H, depuis ses pieds).
+  const CLAP = { happy: 2600, finale: 5400, beat: 400, y: 0.45, z: 0.2, near: 0.018, far: 0.085 };
+  function clapHands(now) {
+    const t = now - host.clapAt;
+    if (!host.clapAt || t > host.clapMs) { host.clapAt = 0; return; }
+    const ease = (p) => { p = Math.min(1, Math.max(0, p)); return p * p * (3 - 2 * p); };
+    const w = ease(t / 350) * ease((host.clapMs - t) / 450);
+    const open = Math.abs(Math.cos(t / CLAP.beat * Math.PI));   // 0 = les mains se touchent
+    const x = CLAP.near + (CLAP.far - CLAP.near) * open;
+    placeHands(w, (sx) => {
+      IK_T.set(sx * x, CLAP.y, CLAP.z);
+      F1.set(-sx * 0.15, 0.75, 0.65);   // doigts vers le haut et l'avant
+      A1.set(0, -1, 0);                 // pouces vers le haut : paumes face à face
+    });
+  }
+
   function playHost(type) {
+    if (CLAP[type] && !SEATED) {
+      const idle = host.actions[HOST_CLIPS.idle];
+      if (host.current !== idle) fadeTo(idle, 0.3);
+      host.clapAt = performance.now();
+      host.clapMs = CLAP[type];
+      host.backAt = host.clapAt + host.clapMs;
+      return;
+    }
+    host.clapAt = 0;
     const def = HOST_CLIPS[type];
     const names = def ? [].concat(def.clip).filter((n) => host.actions[n]) : [];
     const next = names.length ? host.actions[names[Math.floor(Math.random() * names.length)]] : null;
@@ -559,11 +584,19 @@ const Scene3D = (() => {
   const IK_A = new THREE.Vector3(), IK_B = new THREE.Vector3();
   const IK_Q = new THREE.Quaternion(), IK_W = new THREE.Quaternion(), IK_PQ = new THREE.Quaternion();
   function handsOnLap(w) {
-    const H = host.H;
+    placeHands(w, (sx) => {
+      const t = Math.sin(performance.now() / 1700 + sx) * 0.004;   // il respire
+      IK_T.set(sx * LAP_T.x, LAP_T.y + t, LAP_T.z);
+      F1.set(0, LAP_T.fy, 1);
+      A1.set(sx, LAP_T.ay, 0);
+    });
+  }
+  // aim(sx) remplit, pour le bras gauche (1) ou droit (-1) : IK_T = place du poignet
+  // (unités de H), F1 = direction des doigts, A1 = de l'index vers l'auriculaire.
+  function placeHands(w, aim) {
     for (const arm of host.arms) {
-      const t = Math.sin(performance.now() / 1700 + arm.sx) * 0.004;   // il respire
-      IK_T.set(arm.sx * LAP_T.x * H, (LAP_T.y + t) * H, LAP_T.z * H);
-      host.group.localToWorld(IK_T);
+      aim(arm.sx);
+      host.group.localToWorld(IK_T.multiplyScalar(host.H));
       const chain = [arm.fore, arm.upper];
       const anim = chain.map((b) => b.quaternion.clone());
       for (let it = 0; it < 8; it++) {
@@ -580,7 +613,7 @@ const Scene3D = (() => {
         }
       }
       chain.forEach((b, i) => b.quaternion.copy(anim[i].slerp(b.quaternion, w)));
-      // main à plat : doigts vers l'avant (un peu vers le bas), paume vers le bas
+      // orientation de la main
       arm.hand.updateMatrixWorld(true);
       [arm.tip, arm.index, arm.pinky].forEach((b) => b.updateMatrixWorld(true));
       arm.hand.getWorldPosition(IK_P);
@@ -591,8 +624,8 @@ const Scene3D = (() => {
       const a0 = IK_B.subVectors(IK_T, IK_E);
       frame(M0, f0, a0);
       host.group.getWorldQuaternion(IK_Q);
-      F1.set(0, LAP_T.fy, 1).normalize().applyQuaternion(IK_Q);
-      A1.set(arm.sx, LAP_T.ay, 0).applyQuaternion(IK_Q);
+      F1.normalize().applyQuaternion(IK_Q);
+      A1.applyQuaternion(IK_Q);
       frame(M1, F1, A1);
       IK_Q.setFromRotationMatrix(M1.multiply(M0.transpose()));
       arm.hand.getWorldQuaternion(IK_W);
@@ -652,17 +685,19 @@ const Scene3D = (() => {
     const lap = LAP_CLIPS.includes(host.current.getClip().name) ? 1 : 0;
     host.lapW += (lap - host.lapW) * Math.min(1, dt * 5);
     if (host.lapW > 0.01) handsOnLap(host.lapW);
+    clapHands(now);
     if (host.head) {
       const t = now / 1000;
       // Il regarde toujours la salle, avec un petit hochement quand il parle ;
-      // seules les réactions (bravo, dommage, victoire) bougent librement sa tête.
-      const facing = talking || (!SEATED && now >= host.backAt);
+      // seules les réactions (dommage) bougent librement sa tête.
+      const facing = talking || host.clapAt || (!SEATED && now >= host.backAt);
       host.face += ((facing ? 1 : 0) - host.face) * Math.min(1, dt * 4);
       if (host.face > 0.01) {
         // En attente, la tête vit doucement (2-3° au plus) et acquiesce de temps en temps.
         const nodP = (t % 7.3) / 0.9;
         const nod = nodP < 1 ? Math.sin(nodP * Math.PI) * 0.1 : 0;
-        if (talking) NOD.set(-0.05 + Math.sin(t * 3.1) * 0.05, 0, Math.sin(t * 1.3) * 0.03);
+        if (host.clapAt) NOD.set(0.06 + Math.sin((now - host.clapAt) / 1000 * Math.PI * 2) * 0.09, 0, 0.03);   // « oui, bravo »
+        else if (talking) NOD.set(-0.05 + Math.sin(t * 3.1) * 0.05, 0, Math.sin(t * 1.3) * 0.03);
         else NOD.set(nod + Math.sin(t * 0.83) * 0.025, Math.sin(t * 0.47) * 0.04, Math.sin(t * 0.61 + 1) * 0.04);
         // orientation voulue dans le monde = celle de la pose de base par rapport au personnage
         host.group.getWorldQuaternion(QA);
