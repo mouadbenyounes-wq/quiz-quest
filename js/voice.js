@@ -28,10 +28,27 @@ const Voice = (() => {
     timer = setTimeout(() => { if (audio === a) a.play().catch(() => {}); }, delay);
   }
 
+  // Répliques après une réponse, au hasard, mais jamais une des 7 dernières entendues.
+  const ids = (name, n) => Array.from({ length: n }, (_, i) => name + '_' + (i + 1));
+  const LINES = {
+    correct: ids('correct', 10),
+    missed: ['missed', ...ids('wrong', 9)],   // l'autre équipe va essayer
+    learn: ['learn', ...ids('wrong', 9)]      // plus personne n'essaie
+  };
+  const heard = [];
+  function sayLine(kind, delay) {
+    const recent = heard.filter((id) => LINES[kind].includes(id)).slice(-7);
+    const pool = LINES[kind].filter((id) => !recent.includes(id));
+    const id = pool[Math.floor(Math.random() * pool.length)];
+    heard.push(id);
+    say(id, delay);
+  }
+
   const idFor = (text) => (typeof VOICE_INDEX !== 'undefined' && VOICE_INDEX[text]) || null;
 
   return {
     say,
+    sayLine,
     stop,
     sayText: (text, delay) => say(idFor(text), delay),
     replay: () => say(last),

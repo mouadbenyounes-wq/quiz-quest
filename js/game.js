@@ -476,7 +476,7 @@ function answer(index) {
       setTimeout(() => SoundEngine.lantern(), 350);
     }
     if (Scene3D.isReady()) Scene3D.react('happy');
-    Voice.say('correct_' + (1 + Math.floor(Math.random() * 2)), 700); // correct_3 (« Excellent ») retiré : prononcé à l'anglaise
+    Voice.sayLine('correct', 700);
     reveal();
     return;
   }
@@ -500,13 +500,13 @@ function answer(index) {
     const other = m.teams[1 - m.answering];
     m.message = { type: 'ko', text: `${timeout ? 'Temps écoulé' : 'Presque'} ! La main passe à ${other.name}…` };
     if (Scene3D.isReady()) Scene3D.setActiveTeam(null);
-    Voice.say('missed', 600);
+    Voice.sayLine('missed', 600);
     render();
     return;
   }
 
   m.message = { type: 'learn', text: 'Pas grave, on apprend ensemble !' };
-  Voice.say('learn', 600);
+  Voice.sayLine('learn', 600);
   reveal();
 }
 
