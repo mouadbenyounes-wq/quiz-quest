@@ -733,10 +733,6 @@ let lastView = null;
 
 function render() {
   if (isPlaying()) saveMatch();
-  if (Scene3D.isAvailable() && Scene3D.isReady()) {
-    if (state.screen === 'menu' || state.screen === 'editor') Scene3D.hide();
-    else Scene3D.show();
-  }
   const app = document.getElementById('app');
   const views = {
     menu: renderMenu, editor: renderEditor, roundintro: renderRoundIntro,
@@ -747,6 +743,11 @@ function render() {
   app.classList.toggle('same-view', view === lastView);
   lastView = view;
   app.innerHTML = views[state.screen]() + (isPlaying() ? renderPause() : '');
+  // Après le HTML : sans la barre de défilement du menu, la salle prend toute la largeur.
+  if (Scene3D.isAvailable() && Scene3D.isReady()) {
+    if (state.screen === 'menu' || state.screen === 'editor') Scene3D.hide();
+    else Scene3D.show();
+  }
   if (state.focusAfterRender) {
     const el = document.querySelector(state.focusAfterRender);
     if (el) el.focus();
@@ -810,20 +811,21 @@ function renderMenu() {
       <p class="field-label">Les équipes <span class="hint">(les prénoms sont facultatifs)</span></p>
       <div class="team-setup-row">${teamsHtml}</div>
 
+      <div class="menu-two-cols">
       <div class="time-mode-select">
         <p class="field-label">Thème</p>
         <div class="menu-toggle-row">
           ${Object.entries(THEMES).filter(([, t]) => !t.hidden).map(([k, t]) => toggleBtn('set-theme', `data-theme="${k}"`, s.theme === k, t.label)).join('')}
         </div>
+        ${THEMES[s.theme].hint ? `<p class="hint theme-hint">${THEMES[s.theme].hint}</p>` : ''}
       </div>
-
-      ${THEMES[s.theme].hint ? `<p class="hint theme-hint">${THEMES[s.theme].hint}</p>` : ''}
       ${THEMES[s.theme].banks && !THEMES[s.theme].levels ? '' : `<div class="time-mode-select">
         <p class="field-label">Niveau des questions <span class="hint">(quand aucun prénom n'est indiqué)</span></p>
         <div class="menu-toggle-row">
           ${Object.entries(LEVELS).map(([k, l]) => toggleBtn('set-level', `data-level="${k}"`, s.level === k, l)).join('')}
         </div>
       </div>`}
+      </div>
 
       <div class="time-mode-select">
         <p class="field-label">Manches</p>
@@ -850,7 +852,7 @@ function renderMenu() {
         </div>
       </div>
 
-      <button class="menu-primary-btn" data-action="start-match">Lancer le match (${total} questions)</button>
+      <div class="menu-launch"><button class="menu-primary-btn" data-action="start-match">Lancer le match (${total} questions)</button></div>
 
       <div class="menu-tools">
         <button class="menu-tool-btn" data-action="open-editor">✏️ Mes questions</button>
