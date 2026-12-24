@@ -43,22 +43,31 @@ const PHRASES = {
 
 // Du plus long au plus court : l'ordre compte.
 const MOTS = [
+  // « l' » collé au mot arabe était mal prononcé : on garde l'article arabe (sauf icha, dit sans « al »)
+  ["l'Aïd al-Fitr", 'عِيدُ الفِطْر'],
+  ["l'Aïd", 'العِيد'],
+  ["L'i'tikaf", 'الاِعْتِكَاف'],
+  ["l'iftar", 'الإِفْطَار'],
+  ["l'Icha", 'عِشَاء'],
   ['Ramadan Moubarak', 'رَمَضَان مُبَارَك'],
   ['Laylat al-Qadr', 'لَيْلَةُ القَدْر'],
   ['sourate Al-Qadr', 'sourate القَدْر'],
   ["sourate 'Abasa", 'sourate عَبَسَ'],
+  // dit sans « la » devant
+  ['La zakat al-fitr', 'زَكَاةُ الفِطْر'],
+  ['la zakat al-fitr', 'زَكَاةُ الفِطْر'],
   ['zakat al-fitr', 'زَكَاةُ الفِطْر'],
   ["Aïd al-Fitr", 'عِيدُ الفِطْر'],
   ['Aïd', 'عِيد'],
   ['hadith qudsi', 'حَدِيث قُدْسِي'],
-  ['Prophète ﷺ', 'Prophète صَلَّى اللهُ عَلَيْهِ وَسَلَّم'],
+  // en phonétique : écrite en arabe, la formule était dite avec l'accent français
+  ['Prophète ﷺ', 'Prophète /sˤalˤˈlˤaː lˤˈlˤaːhu ʕaˈlajhi wa ˈsallam/'],
   ["i'tikaf", 'اِعْتِكَاف'],
   ['Ar-Rayyan', 'الرَّيَّان'],
   ["Cha'ban", 'شَعْبَان'],
   ['Chawwal', 'شَوَّال'],
   ['iftar', 'إِفْطَار'],
   ['suhour', 'سُحُور'],
-  // « l' » collé au mot arabe était mal prononcé : on garde l'article arabe
   ["l'adhan de l'aube", "الأَذَان, à l'aube,"],
   ['adhan', 'أَذَان'],
   ['Icha', 'عِشَاء'],
