@@ -47,7 +47,7 @@
       <div>
         <h1>${s.round.icon} Manche ${s.round.index + 1}/${s.round.count} · ${esc(s.round.title)}</h1>
         <div class="muted">${s.screen === 'match' ? `Question ${s.round.q + 1} / ${s.round.qCount}` : ''}
-          · 🏮 ${s.lit}/${s.goal} lanternes <span id="timer">${timerText()}</span> ${s.paused ? ' · ⏸ EN PAUSE' : ''}</div>
+          · <i class="fanous"></i> ${s.lit}/${s.goal} lanternes <span id="timer">${timerText()}</span> ${s.paused ? ' · ⏸ EN PAUSE' : ''}</div>
       </div>
       ${teams}
     </div>`;

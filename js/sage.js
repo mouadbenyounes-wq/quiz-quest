@@ -125,5 +125,15 @@ const Sage = (() => {
       diffuseColor.rgb = mix(vec3(0.74, 0.72, 0.69), diffuseColor.rgb, smoothstep(0.03, 0.14, lum));
     }`;
 
-  return { dress, HAIR_GLSL };
+  // La texture a une peau naturelle, mais le rendu (sans correction gamma) la fait
+  // virer au rouge vif : on corrige la peau seule, repérée à sa teinte.
+  const SKIN = [0.66, 0.42, 0.30];
+  const SKIN_GLSL = `
+    {
+      vec3 c = diffuseColor.rgb;
+      float peau = smoothstep(0.25, 0.42, c.r) * (1.0 - smoothstep(0.42, 0.55, c.g / max(c.r, 0.001))) * smoothstep(0.3, 0.42, c.b / max(c.g, 0.001));
+      diffuseColor.rgb = mix(c, vec3(${SKIN.join(', ')}) * pow(c.r / 0.73, 0.6), peau);
+    }`;
+
+  return { dress, HAIR_GLSL, SKIN, SKIN_GLSL };
 })();

@@ -1163,7 +1163,7 @@ h1, h2 {
   padding: 10px 20px;
 }
 
-.team-explain span { color: var(--text-dim); font-size: 1.1rem; }
+.team-explain span { color: #f1ecff; font-size: 1.25rem; }
 
 .team-timer {
   display: flex;
@@ -1390,6 +1390,15 @@ body:has(.team-screen) #fullscreen-toggle { top: auto; bottom: 16px; }
 
 /* ---------- Match : nouveautés ---------- */
 
+/* Lanterne du Ramadan (l'emoji 🏮 est une lanterne chinoise) */
+.fanous {
+  display: inline-block;
+  width: 0.9em;
+  height: 1.2em;
+  vertical-align: -0.22em;
+  background: url(assets/fanous.svg) center / contain no-repeat;
+}
+
 .lantern-hud {
   display: inline-block;
   margin-left: 10px;
@@ -1600,7 +1609,8 @@ body:has(.team-screen) #fullscreen-toggle { top: auto; bottom: 16px; }
   .team-screen .progress-tag { margin-bottom: 6px; }
   .team-bottom { gap: 8px; }
   .team-message { padding: 7px 20px; font-size: 1.3rem; }
-  .team-explain { padding: 6px 18px; font-size: 1.2rem; }
+  .team-explain { padding: 6px 18px; font-size: 1.25rem; }
+  .team-explain span { font-size: 1.2rem; }
   .team-screen .choices-grid { gap: 10px; padding: 10px; }
   .team-screen .choice-btn { padding-top: 12px; padding-bottom: 12px; }
 }
@@ -1627,8 +1637,8 @@ body:has(.team-screen) #fullscreen-toggle { top: auto; bottom: 16px; }
   .team-screen .progress-tag { font-size: 1rem; margin-bottom: 6px; }
   .team-bottom { gap: 8px; }
   .team-message { font-size: 1.05rem; padding: 6px 16px; }
-  .team-explain { font-size: 1.05rem; padding: 6px 14px; }
-  .team-explain span { font-size: 1rem; }
+  .team-explain { font-size: 1.1rem; padding: 6px 14px; }
+  .team-explain span { font-size: 1.05rem; }
   .team-screen .choices-grid { gap: 8px; padding: 8px; }
   .team-screen .choice-btn { font-size: 1.15rem; padding: 10px 12px 10px 58px; }
   .team-screen .choice-key { width: 36px; height: 36px; left: 10px; }

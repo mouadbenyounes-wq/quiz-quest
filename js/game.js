@@ -52,9 +52,11 @@ const THEMES = {
 };
 
 // bank : 'player' = niveau du joueur qui répond, 'level' = niveau choisi au menu, sinon une banque précise.
+// Lanterne dessinée (assets/fanous.svg), à insérer dans le HTML comme un emoji
+const FANOUS = '<i class="fanous"></i>';
 const ROUNDS = {
   classique: {
-    title: 'Questions', icon: '🏮', kind: 'turns', bank: 'player', color: 0xffd54f,
+    title: 'Questions', icon: FANOUS, kind: 'turns', bank: 'player', color: 0xffd54f,
     count: (s) => s.perTeam * 2, points: () => CONFIG.TEAM_POINTS_CORRECT, steal: () => CONFIG.TEAM_POINTS_STEAL,
     rules: () => `Chaque équipe répond à tour de rôle. Bonne réponse : +${CONFIG.TEAM_POINTS_CORRECT}. En cas d'erreur, l'autre équipe peut tenter sa chance : +${CONFIG.TEAM_POINTS_STEAL}.`
   },
@@ -796,7 +798,7 @@ function renderMenu() {
   return `
   <div class="screen menu-screen">
     <div class="menu-header">
-      <h1 class="title">🏮 Quiz Quest</h1>
+      <h1 class="title">${FANOUS} Quiz Quest</h1>
       <p class="subtitle">Équipe contre équipe : la lanterne pose les questions !</p>
     </div>
 
@@ -826,7 +828,7 @@ function renderMenu() {
       <div class="time-mode-select">
         <p class="field-label">Manches</p>
         <div class="menu-toggle-row">
-          ${toggleBtn('noop', '', true, `🏮 Questions ×${s.perTeam * 2}`)}
+          ${toggleBtn('noop', '', true, `${FANOUS} Questions ×${s.perTeam * 2}`)}
           ${OPTIONAL_ROUNDS.map((k) => toggleBtn('toggle-round', `data-round="${k}"`, s.rounds[k], `${ROUNDS[k].icon} ${ROUNDS[k].title}`)).join('')}
         </div>
       </div>
@@ -866,7 +868,7 @@ function renderMenu() {
 
 function renderLanternHud() {
   const m = state.match;
-  return `<span class="lantern-hud" title="Lanternes allumées par tout le monde">🏮 ${m.lit} / ${m.goal}</span>`;
+  return `<span class="lantern-hud" title="Lanternes allumées par tout le monde">${FANOUS} ${m.lit} / ${m.goal}</span>`;
 }
 
 function renderRoundIntro() {
@@ -1007,8 +1009,8 @@ function renderResult() {
     </div>
     <div class="collective ${allLit ? 'win' : ''}">
       ${allLit
-        ? `🏮 Toute la salle est illuminée (${m.lit}/${m.goal}) : tout le monde a gagné, ensemble !`
-        : `🏮 ${m.lit} lanterne${m.lit > 1 ? 's' : ''} allumée${m.lit > 1 ? 's' : ''} sur ${m.goal}. Encore un petit effort la prochaine fois pour illuminer toute la salle !`}
+        ? `${FANOUS} Toute la salle est illuminée (${m.lit}/${m.goal}) : tout le monde a gagné, ensemble !`
+        : `${FANOUS} ${m.lit} lanterne${m.lit > 1 ? 's' : ''} allumée${m.lit > 1 ? 's' : ''} sur ${m.goal}. Encore un petit effort la prochaine fois pour illuminer toute la salle !`}
     </div>
     <p class="team-result-msg">MachaAllah, bravo à tous les participants ! Chacun a appris quelque chose aujourd'hui 🌙</p>
     <div class="btn-row">

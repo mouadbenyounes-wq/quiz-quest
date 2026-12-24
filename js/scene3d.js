@@ -295,7 +295,7 @@ const Scene3D = (() => {
   const lid = { value: 0 };   // 0 = yeux ouverts, 1 = fermés
   let blinkAt = 0;
   function addEyelids(mat) {
-    const skin = { value: new THREE.Color(0xb23e1e) };
+    const skin = { value: new THREE.Color(...Sage.SKIN) };
     mat.onBeforeCompile = (sh) => {
       sh.uniforms.uLid = lid;
       sh.uniforms.uSkin = skin;
@@ -303,6 +303,7 @@ const Scene3D = (() => {
       sh.fragmentShader = 'varying vec3 vBase; uniform float uLid; uniform vec3 uSkin;\n' + sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
         vec2 e = (vec2(abs(vBase.x), vBase.y) - vec2(${EYES.x}, ${EYES.y})) / vec2(${EYES.rx}, ${EYES.ry});
         ${Sage.HAIR_GLSL}
+        ${Sage.SKIN_GLSL}
         if (uLid > 0.0 && vBase.z > 0.0) {
           float edge = 1.0 - 1.75 * uLid + 0.25 * e.x * e.x;      // bord de la paupière, un peu courbe
           if (dot(e, e) < 1.0 && e.y > edge) diffuseColor.rgb = e.y < edge + 0.13 ? uSkin * 0.12 : uSkin;
@@ -1036,6 +1037,7 @@ const Scene3D = (() => {
         const ext = tileSize * 3;
         Object.assign(sun.shadow.camera, { left: -ext, right: ext, top: ext, bottom: -ext });
         sun.shadow.camera.updateProjectionMatrix();
+        sun.shadow.normalBias = tileSize * 0.02;   // sinon : rayures sur les colonnes et le tapis
 
         lantern = buildLantern(0x4fc3f7);
         try { await buildHost(); } catch (err) { console.warn('Scene3D: animateur non chargé, la lanterne reste seule', err); }
