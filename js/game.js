@@ -257,6 +257,14 @@ function drawInOrder(key, list, count) {
 
 const questionId = (key, q) => key + ':' + (q.question || q.clues[0]);
 
+// Liens déjà utilisés dans ce match : deux questions liées se donnent la réponse.
+function usedLinks() {
+  const used = state.match.used;
+  const links = Object.keys(BANK_INFO).flatMap((key) =>
+    getBank(key).filter((q) => q.lien && used.has(questionId(key, q))).flatMap((q) => q.lien.split(' ')));
+  return new Set(links);
+}
+
 function pickQuestion(key) {
   const m = state.match;
   const bank = getBank(key);
@@ -272,6 +280,9 @@ function pickQuestion(key) {
     pool = bank.filter((q) => !m.used.has(id(q)));
     if (!pool.length) pool = bank;
   }
+  const links = usedLinks();
+  const free = pool.filter((q) => !q.lien || !q.lien.split(' ').some((l) => links.has(l)));
+  if (free.length) pool = free;
   return ask(pool[Math.floor(Math.random() * pool.length)], key);
 }
 

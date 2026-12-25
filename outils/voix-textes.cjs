@@ -20,7 +20,7 @@ const PHRASES = {
   correct_4: "Excellente réponse ! Vous avez bien réfléchi.",
   correct_5: "Oui, c'est ça ! Continuez comme ça, les enfants.",
   correct_6: "Très bien ! On voit que vous avez bien appris.",
-  correct_7: "تَبَارَكَ الله ! Quelle belle réponse !",
+  correct_7: "/taˈbaːraka lˤˈlˤaːh/ ! Quelle belle réponse !",
   correct_8: "Bien joué ! Vous m'impressionnez.",
   correct_9: "C'est juste ! Je suis fier de vous.",
   correct_10: "Parfait ! جَزَاكُمُ اللهُ خَيْرًا !",
@@ -75,7 +75,7 @@ const MOTS = [
   ['Aïcha', 'عَائِشَة'],
   ['Allah', 'الله']
 ];
-const NOMBRES = [['9e mois', 'neuvième mois'], ["l'an 2 ", "l'an deux "], ["l'an 8 ", "l'an huit "],
+const NOMBRES = [[' […]', ''], ['9e mois', 'neuvième mois'], ["l'an 2 ", "l'an deux "], ["l'an 8 ", "l'an huit "],
   ['30 jours', 'trente jours'], ['23 ans', 'vingt-trois ans'], ['114 sourates', 'cent quatorze sourates'],
   ['313 face', 'trois cent treize face'], ['un 17 ', 'un dix-sept ']];
 
@@ -113,5 +113,7 @@ for (const [texte, id] of Object.entries(INDEX)) {
   for (const [a, b] of [...(id.startsWith('ramadan_dur') ? MOTS_DUR : []), ...MOTS, ...NOMBRES]) t = t.split(a).join(b);
   out[id] = t;
 }
+// Écrit en arabe ou en phonétique, « Icha » se confondait avec « Richard » ou « Aïcha ».
+out.ramadan_qsj_8_2 = "On me prie la nuit, après la prière de l'Icha.";
 module.exports = { out, MOTS };
 if (require.main === module) console.log(JSON.stringify(out, null, 1));
