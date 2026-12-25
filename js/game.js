@@ -544,7 +544,7 @@ function onTimeUp() {
   stopTimer();
   state.timeLeft = 0;
   m.timedOut = true;
-  m.message = { type: 'ko', text: '⏱ Temps écoulé ! +10 s pour laisser un peu de temps, ou Continuer.' };
+  m.message = { type: 'ko', text: '⏱ Temps écoulé ! +10 s ou Continuer ?' };
   SoundEngine.wrong();
   Voice.say('timeup', 500);
   render();
@@ -753,22 +753,45 @@ function render() {
     if (el) el.focus();
     state.focusAfterRender = null;
   }
+  fitMatch();
   syncBubble();
   publish();
 }
 
 // Dit à la scène 3D où s'arrête la bulle, pour qu'elle garde le visage du présentateur dessous.
 // offsetTop plutôt que getBoundingClientRect : l'animation d'apparition ne fausse pas la mesure.
+const SIDEWAYS = window.matchMedia('(max-height: 480px) and (min-aspect-ratio: 5/4)'); // même règle dans style.css
+
+// Sur téléphone, si une question longue déborde ou cache le visage, on resserre les textes par paliers.
+const PHONE = window.matchMedia('(max-width: 600px), (max-height: 480px) and (min-aspect-ratio: 5/4)');
+function fitMatch() {
+  const screen = document.querySelector('.team-screen');
+  if (!screen) return;
+  screen.classList.remove('dense', 'denser');
+  if (!PHONE.matches) return;
+  const tight = () => {
+    if (document.documentElement.scrollHeight > window.innerHeight) return true;
+    if (SIDEWAYS.matches) return false; // le visage est à côté, pas dessous
+    const first = [...screen.querySelector('.team-bottom').children].find((el) => el.offsetHeight);
+    const bubble = screen.querySelector('.team-question').parentElement;
+    return first.getBoundingClientRect().top - bubble.getBoundingClientRect().bottom < 120;
+  };
+  if (tight()) screen.classList.add('dense');
+  if (tight()) screen.classList.add('denser');
+}
+
 function syncBubble() {
   const bubble = document.querySelector('.team-question');
+  const aside = SIDEWAYS.matches && state.screen !== 'menu' && state.screen !== 'editor';
+  Scene3D.setHostAt(aside ? 0.19 : 0.5);
   let bottom = 0;
-  if (bubble) {
+  if (bubble && !aside) {
     bottom = bubble.offsetHeight + 20 - window.scrollY; // 20 : la pointe de la bulle et un peu d'air
     for (let el = bubble; el; el = el.offsetParent) bottom += el.offsetTop;
   }
   Scene3D.setClearTop(bottom);
 }
-window.addEventListener('resize', syncBubble);
+window.addEventListener('resize', () => { fitMatch(); syncBubble(); });
 
 const toggleBtn = (action, attrs, active, label) =>
   `<button data-action="${action}" ${attrs} class="menu-toggle-btn ${active ? 'active' : ''}">${label}</button>`;
@@ -902,7 +925,7 @@ function renderTeamCard(t, i) {
     <div class="team-card-name">${escapeHtml(t.name)}</div>
     <div class="team-card-score">${t.score}</div>
     ${player ? `<div class="team-card-player">🙋 ${escapeHtml(player.name)}</div>` : ''}
-    ${buzzing ? `<div class="team-card-turn">🔔 Touche ${CONFIG.BUZZER_KEYS[i].toUpperCase()}</div>` : ''}
+    ${buzzing ? `<div class="team-card-turn">🔔 <span class="buzz-key">Touche ${CONFIG.BUZZER_KEYS[i].toUpperCase()}</span><span class="buzz-tap">Buzzer !</span></div>` : ''}
     ${active ? `<div class="team-card-turn">${m.phase === 'steal' ? "À vous d'essayer !" : 'À vous !'}</div>` : ''}
     <div class="team-card-tools">
       ${jokerReady ? `<button class="joker-btn" data-action="joker" data-team="${i}">🃏 50/50</button>` : `<span class="joker-state">${t.joker ? '🃏 joker' : ''}</span>`}

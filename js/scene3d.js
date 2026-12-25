@@ -1027,11 +1027,12 @@ const Scene3D = (() => {
   // passe derrière, toute l'image descend doucement, juste ce qu'il faut.
   let clearTop = 0;     // rien de l'animateur au-dessus de cette ligne (0 = pas de bulle)
   let viewShift = 0;    // décalage actuel de l'image vers le bas, en pixels
+  let hostAt = 0.5;     // place de l'animateur dans la largeur (0.5 = au milieu)
   const HEAD_TOP = new THREE.Vector3();
 
   function applyViewShift() {
     const w = container.clientWidth, h = container.clientHeight;
-    camera.setViewOffset(w, h, 0, -viewShift, w, h);
+    camera.setViewOffset(w, h, (0.5 - hostAt) * w, -viewShift, w, h);
   }
 
   function updateViewShift(dt) {
@@ -1129,6 +1130,12 @@ const Scene3D = (() => {
 
     setActiveTeam(i) { activeTeam = i; },
     setClearTop(px) { clearTop = px; },
+    // Téléphone couché : l'animateur se tient à gauche, les questions sont à droite.
+    setHostAt(x) {
+      if (x === hostAt) return;
+      hostAt = x;
+      if (camera) applyViewShift();
+    },
     setTalking(on) {
       if (on && !talking && host && host.mixer) host.talkClip = TALK_CLIPS[Math.floor(Math.random() * TALK_CLIPS.length)];
       talking = !!on;
