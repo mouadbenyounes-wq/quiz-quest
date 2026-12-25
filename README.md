@@ -9,7 +9,7 @@ Quiz équipe contre équipe sur la religion, pour les enfants de 7 à 15 ans, pe
 
 Le navigateur s'ouvre sur `http://localhost:8000`. Garde la petite fenêtre noire ouverte pendant la partie ; ferme-la pour arrêter le jeu. Appuie sur **F** pour passer en plein écran.
 
-Le jeu fonctionne sans internet (police, 3D et sons sont dans le dossier). En local, il n'y a pas de mot de passe.
+Le jeu fonctionne sans internet (police, 3D et sons sont dans le dossier). L'accès au jeu est libre, sans mot de passe, en local comme en ligne.
 
 Sans les scripts : `python3 -m http.server 8000` dans ce dossier, puis ouvre `http://localhost:8000`. (Ouvrir `index.html` en double-clic ne marche pas : le navigateur bloque le chargement des fichiers 3D.)
 
