@@ -17,10 +17,12 @@ const LEVELS = { petits: 'Petits (7-10 ans)', grands: 'Grands (11-15 ans)', mix:
 
 // « hidden » : banque d'un thème caché, absente de l'éditeur « Mes questions ».
 const BANK_INFO = {
-  ramadan_petits: { label: 'Ramadan : Petits (7-10 ans)', type: 'choix' },
-  ramadan_grands: { label: 'Ramadan : Grands (11-15 ans)', type: 'choix' },
-  ramadan_vf:     { label: 'Ramadan : Vrai ou Faux', type: 'vf' },
-  ramadan_qsj:    { label: 'Ramadan : Qui suis-je ?', type: 'qsj' },
+  ramadan:         { label: 'Normal : Questions', type: 'choix' },
+  ramadan_vf:      { label: 'Normal : Vrai ou Faux', type: 'vf' },
+  ramadan_qsj:     { label: 'Normal : Qui suis-je ?', type: 'qsj' },
+  ramadan_dur:     { label: 'Difficile : Questions', type: 'choix' },
+  ramadan_dur_vf:  { label: 'Difficile : Vrai ou Faux', type: 'vf' },
+  ramadan_dur_qsj: { label: 'Difficile : Qui suis-je ?', type: 'qsj' },
   petits:    { label: 'Petits (7-10 ans)', type: 'choix', hidden: true },
   grands:    { label: 'Grands (11-15 ans)', type: 'choix', hidden: true },
   vraifaux:  { label: 'Vrai ou Faux', type: 'vf', hidden: true },
@@ -36,10 +38,14 @@ const BANK_INFO = {
 // remettre, il suffit d'enlever « hidden: true ».
 const THEMES = {
   ramadan: {
-    label: '🌙 Ramadan',
+    label: '🌙 Ramadan normal',
     hint: "Le Ramadan, le jeûne et le Coran, d'après le Coran et des hadiths authentiques.",
-    levels: { petits: 'ramadan_petits', grands: 'ramadan_grands' },
-    banks: { vraifaux: 'ramadan_vf', quisuisje: 'ramadan_qsj' }
+    banks: { vraifaux: 'ramadan_vf', quisuisje: 'ramadan_qsj', player: 'ramadan', level: 'ramadan' }
+  },
+  ramadan_dur: {
+    label: '🔥 Ramadan difficile',
+    hint: 'Pour ceux qui connaissent déjà bien le Ramadan. Mêmes sources : le Coran et des hadiths authentiques.',
+    banks: { vraifaux: 'ramadan_dur_vf', quisuisje: 'ramadan_dur_qsj', player: 'ramadan_dur', level: 'ramadan_dur' }
   },
   general:  { label: '🕌 Religion (général)', hidden: true },
   youssouf: {
@@ -50,6 +56,9 @@ const THEMES = {
     banks: { vraifaux: 'youssouf_vf', quisuisje: 'youssouf_qsj', player: 'youssouf', level: 'youssouf' }
   }
 };
+
+// Seuls certains thèmes cachés ont encore des questions par âge.
+const hasLevels = (theme) => !THEMES[theme].banks || !!THEMES[theme].levels;
 
 // bank : 'player' = niveau du joueur qui répond, 'level' = niveau choisi au menu, sinon une banque précise.
 // Lanterne dessinée (assets/fanous.svg), à insérer dans le HTML comme un emoji
@@ -123,10 +132,20 @@ function validQuestion(q, key) {
   return choicesOk && text(q.question);
 }
 
+// Avant, le Ramadan avait deux banques par âge : leurs questions vont dans le niveau normal.
+function mergeOldBanks(data) {
+  ['ramadan_petits', 'ramadan_grands'].forEach((old) => {
+    if (!Array.isArray(data[old])) return;
+    data.ramadan = (data.ramadan || []).concat(data[old]);
+    delete data[old];
+  });
+  return data;
+}
+
 function loadCustom() {
   const custom = {};
   try {
-    const saved = JSON.parse(localStorage.getItem(CUSTOM_KEY)) || {};
+    const saved = mergeOldBanks(JSON.parse(localStorage.getItem(CUSTOM_KEY)) || {});
     Object.keys(BANK_INFO).forEach((k) => {
       if (Array.isArray(saved[k])) custom[k] = saved[k].filter((q) => validQuestion(q, k));
     });
@@ -167,7 +186,7 @@ const state = {
   timerHandle: null,
   paused: false,
   confirmQuit: false,
-  editorBank: 'ramadan_petits',
+  editorBank: 'ramadan',
   editorMsg: null,
   focusAfterRender: null
 };
@@ -334,7 +353,7 @@ function showRoundIntro() {
   }
   SoundEngine.levelUp();
   const m = state.match;
-  if (m.r === 0) { if (m.theme === 'ramadan') Voice.say('hello', 700); else Voice.stop(); }
+  if (m.r === 0) { if (m.theme.startsWith('ramadan')) Voice.say('hello', 700); else Voice.stop(); }
   else Voice.say('round_' + m.rounds[m.r], 700);
   render();
 }
@@ -811,8 +830,8 @@ function renderMenu() {
           <div class="player-row">
             <input class="menu-input" data-bind="player-name" data-team="${ti}" data-player="${pi}" type="text" maxlength="16"
               value="${escapeHtml(p.name)}" placeholder="Prénom" aria-label="Prénom du joueur">
-            <button class="player-level ${p.level}" data-action="toggle-player-level" data-team="${ti}" data-player="${pi}"
-              title="Niveau des questions pour ce joueur">${p.level === 'petits' ? '7-10 ans' : '11-15 ans'}</button>
+            ${!hasLevels(s.theme) ? '' : `<button class="player-level ${p.level}" data-action="toggle-player-level" data-team="${ti}" data-player="${pi}"
+              title="Niveau des questions pour ce joueur">${p.level === 'petits' ? '7-10 ans' : '11-15 ans'}</button>`}
             <button class="player-remove" data-action="remove-player" data-team="${ti}" data-player="${pi}" aria-label="Retirer">✕</button>
           </div>`).join('')}
       </div>
@@ -836,13 +855,13 @@ function renderMenu() {
 
       <div class="menu-two-cols">
       <div class="time-mode-select">
-        <p class="field-label">Thème</p>
+        <p class="field-label">Niveau</p>
         <div class="menu-toggle-row">
           ${Object.entries(THEMES).filter(([, t]) => !t.hidden).map(([k, t]) => toggleBtn('set-theme', `data-theme="${k}"`, s.theme === k, t.label)).join('')}
         </div>
         ${THEMES[s.theme].hint ? `<p class="hint theme-hint">${THEMES[s.theme].hint}</p>` : ''}
       </div>
-      ${THEMES[s.theme].banks && !THEMES[s.theme].levels ? '' : `<div class="time-mode-select">
+      ${!hasLevels(s.theme) ? '' : `<div class="time-mode-select">
         <p class="field-label">Niveau des questions <span class="hint">(quand aucun prénom n'est indiqué)</span></p>
         <div class="menu-toggle-row">
           ${Object.entries(LEVELS).map(([k, l]) => toggleBtn('set-level', `data-level="${k}"`, s.level === k, l)).join('')}
@@ -1197,7 +1216,7 @@ function editorImport(file) {
   const reader = new FileReader();
   reader.onload = () => {
     try {
-      const data = JSON.parse(reader.result);
+      const data = mergeOldBanks(JSON.parse(reader.result));
       let added = 0;
       let ignored = 0;
       Object.keys(BANK_INFO).forEach((k) => {

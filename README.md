@@ -15,8 +15,8 @@ Sans les scripts : `python3 -m http.server 8000` dans ce dossier, puis ouvre `ht
 
 ## Préparer le match (menu)
 
-- **Équipes** : nom de chaque équipe et, si tu veux, les prénoms des joueurs, avec leur tranche d'âge (7-10 ans ou 11-15 ans). Le jeu appelle les joueurs à tour de rôle et pose à chacun une question de son niveau. Sans prénoms, il utilise le niveau choisi juste en dessous.
-- **Thème** : **Ramadan** (le jeûne, le Coran, la Nuit du Destin, l'Aïd…), d'après le Coran et des hadiths authentiques, avec les niveaux Petits / Grands. Les questions sont dans `js/data/ramadan.js`.
+- **Équipes** : nom de chaque équipe et, si tu veux, les prénoms des joueurs. Le jeu appelle alors les joueurs à tour de rôle.
+- **Niveau** : **Ramadan normal** ou **Ramadan difficile** (le jeûne, le Coran, la Nuit du Destin, l'Aïd…), d'après le Coran et des hadiths authentiques, avec des questions différentes dans chaque niveau : `js/data/ramadan.js` et `js/data/ramadan-difficile.js`.
 - Thèmes cachés : **Religion (général)** (`js/data/questions.js`) et **Histoire de Youssouf** (`js/data/youssouf.js`) sont toujours dans les fichiers mais n'apparaissent plus dans le menu. Pour en remettre un, enlève `hidden: true` à son entrée dans `THEMES` (et aux banques correspondantes dans `BANK_INFO` pour l'éditeur), en haut de `js/game.js`.
 - **Manches** : la manche Questions est toujours là ; Vrai ou Faux, Qui suis-je ?, Buzzer et Question finale peuvent être activées ou non.
 - **Temps pour répondre** : libre, 30 s ou 15 s (modifiable aussi pendant la pause).

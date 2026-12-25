@@ -6,13 +6,13 @@
 // - rien sur les points où les savants divergent (nombre de rak'at des
 //   Tarawih, calcul ou observation de la lune, montant exact de la zakat
 //   al-fitr en argent…), pour que chacun s'y retrouve ;
-// - deux niveaux : petits (7-10 ans) et grands (11-15 ans) ;
+// - ceci est le niveau normal ; le niveau difficile est dans ramadan-difficile.js ;
 // - dans « Qui suis-je ? », jamais un prophète ne parle à la première personne.
 //
 // Les versets sont cités d'après la traduction de Muhammad Hamidullah.
 // Même format que js/data/questions.js (le jeu mélange l'ordre des réponses).
 
-QUESTION_BANKS.ramadan_petits = [
+QUESTION_BANKS.ramadan = [
   { question: "Le Ramadan est le combientième mois du calendrier musulman ?", choices: ["Le 9e", "Le 1er", "Le 12e", "Le 5e"], answer: 0, explain: "Il vient après Cha'ban (le 8e) et avant Chawwal (le 10e)." },
   { question: "Pendant le Ramadan, de quand à quand jeûne-t-on ?", choices: ["De l'aube jusqu'au coucher du soleil", "Du lever jusqu'à midi", "Du coucher du soleil jusqu'à minuit", "Jour et nuit sans s'arrêter"], answer: 0, explain: "On arrête de manger à l'aube (Fajr) et on rompt le jeûne au coucher du soleil (Maghrib)." },
   { question: "Comment s'appelle le repas que l'on prend avant l'aube ?", choices: ["Le suhour", "L'iftar", "Le dîner", "Le goûter"], answer: 0, explain: "Le Prophète ﷺ a dit : « Prenez le suhour, car il y a une bénédiction dans le suhour. » (Boukhari, Mouslim)" },
@@ -44,10 +44,8 @@ QUESTION_BANKS.ramadan_petits = [
   { question: "Pourquoi les musulmans jeûnent-ils ?", choices: ["Pour obéir à Allah et devenir plus pieux", "Pour maigrir", "Parce qu'ils n'ont pas faim", "Pour gagner un concours"], answer: 0, explain: "« On vous a prescrit le jeûne […] ainsi atteindrez-vous la piété. » (Al-Baqara, verset 183)" },
   { question: "Pendant le Ramadan, les portes de quel endroit sont ouvertes ?", choices: ["Du Paradis", "Des écoles", "Des magasins", "Des stades"], answer: 0, explain: "« Quand arrive le Ramadan, les portes du Paradis sont ouvertes et les portes de l'Enfer sont fermées. » (Boukhari, Mouslim)" },
   { question: "Dans quelle ville le Prophète ﷺ a-t-il jeûné le Ramadan pour la première fois ?", choices: ["Médine", "La Mecque", "Jérusalem", "Le Caire"], answer: 0, explain: "Le jeûne est devenu obligatoire en l'an 2 de l'Hégire, après l'arrivée à Médine." },
-  { question: "Quel ange est descendu avec le Coran ?", choices: ["Jibril", "Mikaïl", "Israfil", "Malik"], answer: 0, explain: "En français, on l'appelle aussi Gabriel." }
-];
+  { question: "Quel ange est descendu avec le Coran ?", choices: ["Jibril", "Mikaïl", "Israfil", "Malik"], answer: 0, explain: "En français, on l'appelle aussi Gabriel." },
 
-QUESTION_BANKS.ramadan_grands = [
   { question: "Dans quelle sourate Allah prescrit-il le jeûne du Ramadan ?", choices: ["Al-Baqara", "Al-Qadr", "Al-Fatiha", "Maryam"], answer: 0, explain: "« Ô les croyants ! On vous a prescrit le jeûne comme on l'a prescrit à ceux d'avant vous, ainsi atteindrez-vous la piété. » (verset 183)" },
   { question: "Quel est le seul mois cité par son nom dans le Coran ?", choices: ["Ramadan", "Mouharram", "Rajab", "Chawwal"], answer: 0, explain: "Il est cité au verset 185 de la sourate Al-Baqara." },
   { question: "Pendant quelle nuit le Coran est-il descendu ?", choices: ["Laylat al-Qadr", "La nuit de l'Isra", "La nuit de l'Aïd", "La nuit de l'Hégire"], answer: 0, explain: "« Nous l'avons certes fait descendre pendant la nuit d'Al-Qadr. » (sourate Al-Qadr, verset 1)" },

@@ -79,10 +79,38 @@ const NOMBRES = [['9e mois', 'neuvième mois'], ["l'an 2 ", "l'an deux "], ["l'a
   ['30 jours', 'trente jours'], ['23 ans', 'vingt-trois ans'], ['114 sourates', 'cent quatorze sourates'],
   ['313 face', 'trois cent treize face'], ['un 17 ', 'un dix-sept ']];
 
+// Mots du niveau difficile seulement (les voix du niveau normal ont été faites sans ces règles).
+const MOTS_DUR = [
+  ["l'Aïd al-Adha", 'عِيدُ الأَضْحَى'],
+  ["la nuit d'Al-Qadr", 'لَيْلَةُ القَدْر'],
+  ['À part Al-Qadr', 'À part سُورَةُ القَدْر'],
+  ["d'Al-Baqara", 'de la sourate البَقَرَة'],
+  ['Al-Baqara', 'البَقَرَة'],
+  ['Al-Bayyina', 'البَيِّنَة'],
+  ["d'Arafat", 'de عَرَفَة'],
+  ["d'Achoura", 'de عَاشُورَاء'],
+  ["l'i'tikaf", 'الاِعْتِكَاف'],
+  ["'Abdallah ibn 'Amr", 'عَبْدَ اللهِ بْنَ عَمْرو'],
+  ["l'adhan", 'الأَذَان'],
+  ['Abou Bakr', 'أَبُو بَكْر'],
+  ['Omar', 'عُمَر'],
+  ['Anas', 'أَنَس'],
+  ['Moussa', 'مُوسَى'],
+  ['Jibril', 'جِبْرِيل'],
+  ['Kaaba', 'كَعْبَة'],
+  ['omra', 'عُمْرَة'],
+  ['hajj', 'حَجّ'],
+  ['Rajab', 'رَجَب'],
+  ['Tachriq', 'التَّشْرِيق'],
+  ['moudd', 'مُدّ'],
+  ['verset 186', 'verset cent quatre-vingt-six'], ['verset 185', 'verset cent quatre-vingt-cinq'], ['verset 184', 'verset cent quatre-vingt-quatre'],
+  ['19 versets', 'dix-neuf versets'], ['la 25e, la 27e et la 29e nuit', 'la vingt-cinquième, la vingt-septième et la vingt-neuvième nuit']
+];
+
 const out = { ...PHRASES };
 for (const [texte, id] of Object.entries(INDEX)) {
   let t = texte;
-  for (const [a, b] of [...MOTS, ...NOMBRES]) t = t.split(a).join(b);
+  for (const [a, b] of [...(id.startsWith('ramadan_dur') ? MOTS_DUR : []), ...MOTS, ...NOMBRES]) t = t.split(a).join(b);
   out[id] = t;
 }
 module.exports = { out, MOTS };
