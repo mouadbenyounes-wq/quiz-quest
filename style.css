@@ -1966,3 +1966,29 @@ body:has(.team-screen) #fullscreen-toggle { top: auto; bottom: 16px; }
 }
 .wheel-overlay.settled, .wheel-overlay.settled .wheel-result { animation: none; }
 .wheel-overlay.settled .wheel-svg { transition: none; }
+
+/* ---------- Mode Français + Allemand ---------- */
+/* La traduction allemande s'affiche sous le texte français, plus petite et en bleu clair. */
+.de {
+  display: block;
+  margin-top: 0.15em;
+  font-size: 0.72em;
+  font-weight: 600;
+  font-style: italic;
+  line-height: 1.25;
+  color: #9fe3ff;
+  letter-spacing: 0;
+  text-transform: none;
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+.choice-text { display: block; }
+.choice-btn .de { font-size: 0.68em; }
+.choice-btn.correct .de { color: #e3ffe3; }
+.team-explain .de, .team-explain span .de { font-size: 0.82em; color: #9fe3ff; }
+.team-message .de { font-size: 0.7em; }
+.wheel-title .de { font-size: 0.55em; margin-top: 0.4em; color: #9fe3ff; }
+.wheel-text .de { font-size: 0.7em; }
+.round-intro h2 .de { font-size: 0.5em; }
+.qsj-title .de { display: inline; margin-left: 0.4em; }
+.qsj-title .de::before { content: '· '; }
+.speech-bubble .de { color: #1658b8; font-weight: 700; }

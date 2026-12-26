@@ -67,27 +67,32 @@ const ROUNDS = {
   classique: {
     title: 'Questions', icon: FANOUS, kind: 'turns', bank: 'player', color: 0xffd54f,
     count: (s) => s.perTeam * s.teams.length, points: () => CONFIG.TEAM_POINTS_CORRECT, steal: () => CONFIG.TEAM_POINTS_STEAL,
-    rules: () => `Chaque équipe répond à tour de rôle. Bonne réponse : +${CONFIG.TEAM_POINTS_CORRECT}. En cas d'erreur, l'équipe suivante peut tenter sa chance : +${CONFIG.TEAM_POINTS_STEAL}.`
+    rules: () => `Chaque équipe répond à tour de rôle. Bonne réponse : +${CONFIG.TEAM_POINTS_CORRECT}. En cas d'erreur, l'équipe suivante peut tenter sa chance : +${CONFIG.TEAM_POINTS_STEAL}.`,
+    rulesDe: () => `Jede Mannschaft antwortet der Reihe nach. Richtige Antwort: +${CONFIG.TEAM_POINTS_CORRECT}. Bei einem Fehler darf die nächste Mannschaft es versuchen: +${CONFIG.TEAM_POINTS_STEAL}.`
   },
   vraifaux: {
     title: 'Vrai ou Faux', icon: '⚖️', kind: 'turns', bank: 'vraifaux', color: 0x81c784, timeFactor: 0.5,
     count: (s) => CONFIG.ROUND_VF_PER_TEAM * s.teams.length, points: () => 1, steal: () => 0,
-    rules: () => 'La lanterne dit une phrase : vrai ou faux ? Réponds vite ! Bonne réponse : +1.'
+    rules: () => 'La lanterne dit une phrase : vrai ou faux ? Réponds vite ! Bonne réponse : +1.',
+    rulesDe: () => 'Die Laterne sagt einen Satz: richtig oder falsch? Antworte schnell! Richtige Antwort: +1.'
   },
   quisuisje: {
     title: 'Qui suis-je ?', icon: '❓', kind: 'turns', bank: 'quisuisje', color: 0xba68c8, timeFactor: 1.5,
     count: (s) => CONFIG.ROUND_QSJ_PER_TEAM * s.teams.length, points: (m) => Math.max(1, 4 - m.cluesShown), steal: () => 1,
-    rules: () => "Les indices apparaissent un par un (touche I). Trouvé avec 1 indice : +3, avec 2 : +2, avec 3 : +1. Vous pouvez répondre quand vous voulez !"
+    rules: () => "Les indices apparaissent un par un (touche I). Trouvé avec 1 indice : +3, avec 2 : +2, avec 3 : +1. Vous pouvez répondre quand vous voulez !",
+    rulesDe: () => 'Die Hinweise erscheinen einer nach dem anderen. Mit 1 Hinweis gefunden: +3, mit 2: +2, mit 3: +1. Ihr dürft antworten, wann ihr wollt!'
   },
   buzzer: {
     title: 'Buzzer', icon: '🔔', kind: 'buzzer', bank: 'level', color: 0x4fc3f7,
     count: () => CONFIG.ROUND_BUZZER_QUESTIONS, points: () => CONFIG.TEAM_POINTS_CORRECT, steal: () => CONFIG.TEAM_POINTS_STEAL,
-    rules: (m) => `Un joueur de chaque équipe s'avance. La première équipe qui buzze répond ! ${m.teams.map((t, i) => `Touche ${CONFIG.BUZZER_KEYS[i].toUpperCase()} pour ${t.name}`).join(', ')} (ou cliquez sur la carte de l'équipe).`
+    rules: (m) => `Un joueur de chaque équipe s'avance. La première équipe qui buzze répond ! ${m.teams.map((t, i) => `Touche ${CONFIG.BUZZER_KEYS[i].toUpperCase()} pour ${t.name}`).join(', ')} (ou cliquez sur la carte de l'équipe).`,
+    rulesDe: (m) => `Ein Spieler jeder Mannschaft tritt vor. Die Mannschaft, die zuerst buzzert, antwortet! ${m.teams.map((t, i) => `Taste ${CONFIG.BUZZER_KEYS[i].toUpperCase()} für ${t.name}`).join(', ')}.`
   },
   finale: {
     title: 'Question finale', icon: '⭐', kind: 'turns', bank: 'player', color: 0xffb74d,
     count: (s) => s.teams.length, points: () => CONFIG.TEAM_POINTS_CORRECT * 2, steal: () => CONFIG.TEAM_POINTS_STEAL * 2,
-    rules: () => `Une dernière question pour chaque équipe, et les points comptent double : +${CONFIG.TEAM_POINTS_CORRECT * 2} !`
+    rules: () => `Une dernière question pour chaque équipe, et les points comptent double : +${CONFIG.TEAM_POINTS_CORRECT * 2} !`,
+    rulesDe: () => `Eine letzte Frage für jede Mannschaft, und die Punkte zählen doppelt: +${CONFIG.TEAM_POINTS_CORRECT * 2}!`
   }
 };
 const OPTIONAL_ROUNDS = ['vraifaux', 'quisuisje', 'buzzer', 'finale'];
@@ -116,6 +121,7 @@ function defaultSetup() {
     timeMode: 'normal',
     characters: ['garcon', 'fille'],   // participants sur la scène : gauche, droite
     challenges: true,                  // roue des challenges après une mauvaise réponse
+    lang: 'fr',                        // 'de' : traduction allemande écrite sous le français
     rounds: { vraifaux: true, quisuisje: true, buzzer: true, finale: true }
   };
 }
@@ -418,14 +424,14 @@ function startQuestion() {
     m.answering = null;
     m.phase = 'buzz';
     const names = m.players.map((p, i) => (p ? p.name : m.teams[i].name));
-    m.message = { type: 'info', text: `${names.join(' 🆚 ')} : préparez-vous à buzzer !` };
+    m.message = { type: 'info', text: `${names.join(' 🆚 ')} : préparez-vous à buzzer !`, de: 'Macht euch bereit zum Buzzern!' };
   } else {
     m.answering = (m.q + m.r) % m.teams.length;
     const p = takePlayer(m.teams[m.answering]);
     m.players = m.teams.map(() => null);
     m.players[m.answering] = p;
     m.phase = 'answer';
-    m.message = { type: 'info', text: p ? `Au tour de ${p.name} (${m.teams[m.answering].name}) !` : `Au tour de ${m.teams[m.answering].name} !` };
+    m.message = { type: 'info', text: p ? `Au tour de ${p.name} (${m.teams[m.answering].name}) !` : `Au tour de ${m.teams[m.answering].name} !`, de: `${p ? p.name : m.teams[m.answering].name} ist dran!` };
   }
 
   m.question = pickQuestion(bankFor(round, m.players));
@@ -529,7 +535,7 @@ function buzz(teamIndex) {
   m.answering = teamIndex;
   m.phase = 'answer';
   const p = m.players[teamIndex];
-  m.message = { type: 'info', text: `🔔 ${p ? p.name + ' (' + m.teams[teamIndex].name + ')' : m.teams[teamIndex].name} a buzzé !` };
+  m.message = { type: 'info', text: `🔔 ${p ? p.name + ' (' + m.teams[teamIndex].name + ')' : m.teams[teamIndex].name} a buzzé !`, de: `${p ? p.name : m.teams[teamIndex].name} hat gebuzzert!` };
   SoundEngine.buzz();
   if (Scene3D.isReady()) { Scene3D.press(teamIndex); Scene3D.setActiveTeam(teamIndex); }
   startTimer();
@@ -574,7 +580,7 @@ function answer(index) {
   m.lastSelected = index;
   m.pending = { index, phase: m.phase };
   m.phase = 'announce';
-  m.message = { type: 'info', text: `🔒 ${m.teams[m.answering].name} répond ${'ABCD'[index]}…` };
+  m.message = { type: 'info', text: `🔒 ${m.teams[m.answering].name} répond ${'ABCD'[index]}…`, de: `${m.teams[m.answering].name} antwortet ${'ABCD'[index]} …` };
   // Le participant appuie sur son buzzer (déjà fait s'il vient de buzzer).
   if (!(round.kind === 'buzzer' && m.pending.phase === 'answer')) {
     SoundEngine.buzz();
@@ -618,7 +624,7 @@ function verdict(index, phase) {
     team.score += pts;
     team.correct++;
     const cheer = CHEERS[Math.floor(Math.random() * CHEERS.length)];
-    m.message = { type: 'ok', text: `${cheer} ${team.name} ! +${pts} point${pts > 1 ? 's' : ''}` };
+    m.message = { type: 'ok', text: `${cheer} ${team.name} ! +${pts} point${pts > 1 ? 's' : ''}`, de: `Super, ${team.name}! +${pts} Punkt${pts > 1 ? 'e' : ''}` };
     const okTeam = m.answering;
     later(() => {
       SoundEngine.correct();
@@ -648,7 +654,7 @@ function verdict(index, phase) {
     if (!timeout) m.disabled.push(index);
     if (!wrongLeft().length) {
       // Joker puis erreur : il ne reste que la bonne réponse, ce serait un point cadeau.
-      m.message = { type: 'learn', text: 'Après le joker, il ne restait que la bonne réponse : pas de rattrapage cette fois !' };
+      m.message = { type: 'learn', text: 'Après le joker, il ne restait que la bonne réponse : pas de rattrapage cette fois !', de: 'Nach dem Joker blieb nur die richtige Antwort übrig: diesmal kein zweiter Versuch!' };
       reveal();
       return;
     }
@@ -656,14 +662,14 @@ function verdict(index, phase) {
     m.lastSelected = null;
     state.timeLeft = null;
     const other = m.teams[nextTeam(m.answering)];
-    m.message = { type: 'ko', text: `${timeout ? 'Temps écoulé' : 'Presque'} ! La main passe à ${other.name}…` };
+    m.message = { type: 'ko', text: `${timeout ? 'Temps écoulé' : 'Presque'} ! La main passe à ${other.name}…`, de: `${timeout ? 'Zeit abgelaufen' : 'Fast'}! ${other.name} ist dran …` };
     if (Scene3D.isReady()) Scene3D.setActiveTeam(null);
     Voice.sayLine('missed', 600);
     render();
     return;
   }
 
-  m.message = { type: 'learn', text: 'Pas grave, on apprend ensemble !' };
+  m.message = { type: 'learn', text: 'Pas grave, on apprend ensemble !', de: 'Nicht schlimm, wir lernen zusammen!' };
   Voice.sayLine('learn', 600);
   reveal();
 }
@@ -675,7 +681,7 @@ function skipQuestion() {
   if (state.screen !== 'match' || state.paused || m.phase === 'reveal') return;
   remember();
   m.lastSelected = null;
-  m.message = { type: 'learn', text: 'On passe : voici la réponse !' };
+  m.message = { type: 'learn', text: 'On passe : voici la réponse !', de: 'Weiter: Hier ist die Antwort!' };
   Voice.stop();
   reveal();
 }
@@ -694,7 +700,7 @@ function startSteal() {
   if (m.question.clues) m.cluesShown = m.question.clues.length;
   const other = m.teams[m.answering];
   const p = m.players[m.answering];
-  m.message = { type: 'info', text: `${p ? p.name + ' (' + other.name + ')' : other.name}, à vous d'essayer (+${round.steal(m)})` };
+  m.message = { type: 'info', text: `${p ? p.name + ' (' + other.name + ')' : other.name}, à vous d'essayer (+${round.steal(m)})`, de: `${p ? p.name : other.name}, versucht es (+${round.steal(m)})` };
   if (Scene3D.isReady()) Scene3D.setActiveTeam(m.answering);
   startTimer();
 }
@@ -706,7 +712,7 @@ function onTimeUp() {
   stopTimer();
   state.timeLeft = 0;
   m.timedOut = true;
-  m.message = { type: 'ko', text: '⏱ Temps écoulé ! +10 s ou Continuer ?' };
+  m.message = { type: 'ko', text: '⏱ Temps écoulé ! +10 s ou Continuer ?', de: 'Zeit abgelaufen!' };
   SoundEngine.wrong();
   Voice.say('timeup', 500);
   render();
@@ -722,7 +728,7 @@ function addTime() {
   if (m.timedOut) {
     m.timedOut = false;
     const team = m.teams[m.answering];
-    m.message = { type: 'info', text: `⏱ +10 secondes pour ${team.name} !` };
+    m.message = { type: 'info', text: `⏱ +10 secondes pour ${team.name} !`, de: `+10 Sekunden für ${team.name}!` };
   }
   SoundEngine.lantern();
   render();
@@ -835,7 +841,9 @@ function wheelView() {
   const m = state.match;
   if (state.screen !== 'match' || !m || !m.wheel) return null;
   const w = m.wheel;
-  return { ...w, color: m.teams[w.team].color, text: w.cat != null ? CHALLENGES[w.cat].list[w.item].text : '' };
+  const text = w.cat != null ? CHALLENGES[w.cat].list[w.item].text : '';
+  const de = deOn() ? { label: w.cat != null ? deText(CHALLENGES[w.cat].label) : '', text: deText(text) } : null;
+  return { ...w, color: m.teams[w.team].color, text, de };
 }
 
 function showResult() {
@@ -887,7 +895,7 @@ function useJoker(teamIndex) {
   const wrong = wrongLeft().sort(() => Math.random() - 0.5);
   m.hidden = m.hidden.concat(wrong.slice(0, Math.min(2, wrong.length - 1)));
   team.joker = false;
-  m.message = { type: 'info', text: `${team.name} utilise son joker 50/50 !` };
+  m.message = { type: 'info', text: `${team.name} utilise son joker 50/50 !`, de: `${team.name} benutzt den 50/50-Joker!` };
   SoundEngine.lantern();
   render();
 }
@@ -979,6 +987,15 @@ function quitToMenu() {
 }
 
 // ---------- Rendu ----------
+
+// ---------- Mode Français + Allemand ----------
+// L'écrit reste en français, avec la traduction allemande en dessous (js/data/deutsch.js).
+// La voix reste en français.
+const deOn = () => state.setup.lang === 'de';
+const deText = (fr) => (deOn() && typeof DEUTSCH !== 'undefined' && DEUTSCH[fr]) || '';
+const deSpan = (de) => (de && deOn() ? `<span class="de" lang="de">${escapeHtml(de)}</span>` : '');
+// Texte français échappé, suivi de sa traduction allemande s'il en a une.
+const bi = (fr) => escapeHtml(fr) + deSpan(deText(fr));
 
 function escapeHtml(str) {
   const div = document.createElement('div');
@@ -1143,6 +1160,15 @@ function renderMenu() {
         ${s.challenges !== false ? '<p class="hint theme-hint">Après une mauvaise réponse, le participant fait un petit défi tiré par la roue (sport, Coran, invocations…).</p>' : ''}
       </div>
 
+      <div class="time-mode-select">
+        <p class="field-label">Langue de l'écrit <span class="hint">(la voix reste en français)</span></p>
+        <div class="menu-toggle-row">
+          ${toggleBtn('set-lang', 'data-lang="fr"', !deOn(), '🇫🇷 Français')}
+          ${toggleBtn('set-lang', 'data-lang="de"', deOn(), '🇫🇷 Français + 🇩🇪 Deutsch')}
+        </div>
+        ${deOn() ? '<p class="hint theme-hint">La traduction allemande s\'affiche sous les questions, les réponses, les explications et les défis.</p>' : ''}
+      </div>
+
       <div class="menu-two-cols">
         <div class="time-mode-select">
           <p class="field-label">Questions par équipe</p>
@@ -1187,8 +1213,8 @@ function renderRoundIntro() {
   return `
   <div class="screen round-intro">
     <div class="round-intro-tag">${m.theme && m.theme !== 'general' ? THEMES[m.theme].label + ' · ' : ''}Manche ${m.r + 1} / ${m.rounds.length}</div>
-    <h2>${round.icon} ${round.title}</h2>
-    <p>${escapeHtml(round.rules(m))}</p>
+    <h2>${round.icon} ${bi(round.title)}</h2>
+    <p>${escapeHtml(round.rules(m))}${deSpan(round.rulesDe && round.rulesDe(m))}</p>
     <div class="round-intro-scores">
       ${m.teams.map((t) => `<span style="--team-color:${t.color}"><b>${escapeHtml(t.name)}</b> ${t.score}</span>`).join('')}
       ${renderLanternHud()}
@@ -1211,7 +1237,7 @@ function renderTeamCard(t, i) {
     <div class="team-card-score">${t.score}</div>
     ${player ? `<div class="team-card-player">🙋 ${escapeHtml(player.name)}</div>` : ''}
     ${buzzing ? `<div class="team-card-turn">🔔 <span class="buzz-key">Touche ${CONFIG.BUZZER_KEYS[i].toUpperCase()}</span><span class="buzz-tap">Buzzer !</span></div>` : ''}
-    ${active ? `<div class="team-card-turn">${m.phase === 'steal' ? "À vous d'essayer !" : 'À vous !'}</div>` : ''}
+    ${active ? `<div class="team-card-turn">${bi(m.phase === 'steal' ? "À vous d'essayer !" : 'À vous !')}</div>` : ''}
     <div class="team-card-tools">
       ${jokerReady ? `<button class="joker-btn" data-action="joker" data-team="${i}">🃏 50/50</button>` : `<span class="joker-state">${t.joker ? '🃏 joker' : ''}</span>`}
       <span class="team-card-adjust">
@@ -1230,13 +1256,13 @@ function renderMatch() {
   const roundCount = round.count(state.match);
   const last = m.q + 1 >= roundCount && m.r + 1 >= m.rounds.length;
 
-  let bubble = `<div class="speech-bubble team-question">${escapeHtml(q.question)}</div>`;
+  let bubble = `<div class="speech-bubble team-question">${bi(q.question)}</div>`;
   if (q.clues) {
     const pts = m.phase === 'steal' ? round.steal(m) : round.points(m);
     bubble = `
     <div class="speech-bubble team-question qsj">
-      <div class="qsj-title"><span>Qui suis-je ?</span> ${m.phase === 'answer' && m.cluesShown < q.clues.length ? `<button class="btn-secondary qsj-next" data-action="clue">Indice suivant (I)</button>` : ''} ${revealed ? '' : `<span class="qsj-points">vaut ${pts} pt${pts > 1 ? 's' : ''}</span>`}</div>
-      <ol class="qsj-clues">${q.clues.slice(0, m.cluesShown).map((c) => `<li>${escapeHtml(c)}</li>`).join('')}</ol>
+      <div class="qsj-title"><span>${bi('Qui suis-je ?')}</span> ${m.phase === 'answer' && m.cluesShown < q.clues.length ? `<button class="btn-secondary qsj-next" data-action="clue">Indice suivant (I)</button>` : ''} ${revealed ? '' : `<span class="qsj-points">vaut ${pts} pt${pts > 1 ? 's' : ''}</span>`}</div>
+      <ol class="qsj-clues">${q.clues.slice(0, m.cluesShown).map((c) => `<li>${bi(c)}</li>`).join('')}</ol>
     </div>`;
   }
 
@@ -1254,7 +1280,7 @@ function renderMatch() {
     }
     const disabled = revealed || off || hidden || m.phase === 'buzz' || m.phase === 'missed' || m.phase === 'announce';
     return `<button class="${cls}" data-action="answer" data-index="${i}" ${disabled ? 'disabled' : ''}>
-      <span class="choice-key">${'ABCD'[i]}</span>${escapeHtml(c)}
+      <span class="choice-key">${'ABCD'[i]}</span><span class="choice-text">${bi(c)}</span>
     </button>`;
   }).join('');
 
@@ -1276,7 +1302,7 @@ function renderMatch() {
   ].join('');
 
   const explain = revealed
-    ? `<div class="team-explain">✅ Réponse : <strong>${escapeHtml(q.choices[q.answer])}</strong>${q.explain ? `<br><span>${escapeHtml(q.explain)}</span>` : ''}</div>`
+    ? `<div class="team-explain">✅ Réponse${deOn() ? ' · Antwort' : ''} : <strong>${bi(q.choices[q.answer])}</strong>${q.explain ? `<br><span>${bi(q.explain)}</span>` : ''}</div>`
     : '';
 
   const center = `
@@ -1296,8 +1322,8 @@ function renderMatch() {
     </div>`}
 
     <div class="team-bottom">
-      <div class="team-message team-message-${m.message.type}">${escapeHtml(m.message.text)}</div>
-      ${m.phase === 'buzz' ? `<div class="buzz-prompt">🔔 Buzzez !</div>` : ''}
+      <div class="team-message team-message-${m.message.type}">${escapeHtml(m.message.text)}${deSpan(m.message.de)}</div>
+      ${m.phase === 'buzz' ? `<div class="buzz-prompt">🔔 ${bi('Buzzez !')}</div>` : ''}
       ${explain}
       ${timerHtml}
       <div class="choices-grid ${q.choices.length === 2 ? 'two-choices' : ''}">${choicesHtml}</div>
@@ -1355,6 +1381,7 @@ function renderPause() {
         </div>
         <button class="btn-secondary" data-action="toggle-sound">${SoundEngine.isMuted() ? '🔇 Son coupé' : '🔊 Son activé'}</button>
         <button class="btn-secondary" data-action="toggle-voice">${Voice.isOff() ? '🤐 Voix du présentateur coupée' : '🗣️ Voix du présentateur activée'} (V)</button>
+        <button class="btn-secondary" data-action="toggle-lang">${deOn() ? '🇩🇪 Traduction allemande affichée' : '🇫🇷 Français seulement'}</button>
         <button class="btn-secondary" data-action="toggle-challenges">${s.challenges !== false ? '🎡 Roue des challenges activée' : '🎡 Roue des challenges coupée'}</button>
         <button class="btn-secondary" data-action="open-presenter">📺 Vue animateur</button>
         ${state.confirmQuit
@@ -1600,6 +1627,8 @@ function handleAction(action, data) {
     }
     case 'toggle-round': s.rounds[data.round] = !s.rounds[data.round]; saveSetup(); render(); break;
     case 'toggle-challenges': s.challenges = !wheelOn(); saveSetup(); render(); break;
+    case 'set-lang': s.lang = data.lang === 'de' ? 'de' : 'fr'; saveSetup(); render(); break;
+    case 'toggle-lang': s.lang = deOn() ? 'fr' : 'de'; saveSetup(); render(); break;
     case 'wheel-skip': if (!state.paused) closeChallenge(false); break;
     case 'add-player': {
       const t = Number(data.team);

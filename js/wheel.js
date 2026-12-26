@@ -75,12 +75,14 @@ const Wheel = (() => {
       setAngle(w.state === 'done' && w.rest != null ? w.rest : angle);
     }
     node.style.setProperty('--team-color', w.color);
-    node.querySelector('.wheel-who').innerHTML = `Défi pour <b>${esc(w.who)}</b>`;
+    const de = w.de; // mode Français + Allemand : la traduction sous le français
+    node.querySelector('.wheel-title').innerHTML = `🎡 Roue des challenges${de ? '<span class="de" lang="de">Glücksrad der Challenges</span>' : ''}`;
+    node.querySelector('.wheel-who').innerHTML = `Défi pour <b>${esc(w.who)}</b>${de ? `<span class="de" lang="de">Challenge für ${esc(w.who)}</span>` : ''}`;
     const c = w.cat != null ? CHALLENGES[w.cat] : null;
     node.classList.toggle('done', w.state === 'done');
     // Les animations d'apparition ne jouent qu'une fois : remettre le nœud dans la page
     // après un rendu les relancerait (la roue clignoterait).
-    const key = w.id + w.state;
+    const key = w.id + w.state + (de ? 'de' : '');
     if (node.dataset.key !== key) {
       node.dataset.key = key;
       node.classList.remove('settled');
@@ -88,7 +90,7 @@ const Wheel = (() => {
       node.settleTimer = setTimeout(() => node.classList.add('settled'), 700);
     } else if (node.querySelector('.wheel-result').innerHTML) return node;
     node.querySelector('.wheel-result').innerHTML = w.state === 'done' && c
-      ? `<span class="wheel-chip" style="--chip:${c.color}">${c.icon} ${esc(c.label)}</span><p class="wheel-text">${esc(w.text)}</p>`
+      ? `<span class="wheel-chip" style="--chip:${c.color}">${c.icon} ${esc(c.label)}${de && de.label ? ` · ${esc(de.label)}` : ''}</span><p class="wheel-text">${esc(w.text)}${de && de.text ? `<span class="de" lang="de">${esc(de.text)}</span>` : ''}</p>`
       : '';
     node.querySelector('.wheel-actions').innerHTML =
       w.state === 'ready' ? `<button class="btn-primary" data-action="next">Tourner la roue ▶</button>
