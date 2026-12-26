@@ -433,7 +433,13 @@ const Scene3D = (() => {
         if (c.name.endsWith(side + 'HandIndex1')) arm.index = c;
         if (c.name.endsWith(side + 'HandPinky1')) arm.pinky = c;
       });
-      if (arm.upper && arm.fore && arm.tip && arm.hand && arm.index && arm.pinky) { arm.sx = sx; host.arms.push(arm); }
+      if (arm.upper && arm.fore && arm.tip && arm.hand && arm.index && arm.pinky) {
+        arm.sx = sx;
+        // doigts dans la pose de base (tendus), pour ouvrir les mains quand il applaudit
+        arm.fingers = [];
+        arm.hand.traverse((b) => { if (b.isBone && b !== arm.hand) arm.fingers.push({ bone: b, rest: b.quaternion.clone() }); });
+        host.arms.push(arm);
+      }
     });
     host.scale = s;
     host.talkClip = TALK_CLIPS[0];
@@ -547,6 +553,8 @@ const Scene3D = (() => {
       F1.set(-sx * 0.15, 0.75, 0.65);   // doigts vers le haut et l'avant
       A1.set(0, -1, 0);                 // pouces vers le haut : paumes face à face
     });
+    // mains ouvertes : sans ça, les doigts restent repliés en poing
+    for (const arm of host.arms) for (const f of arm.fingers) f.bone.quaternion.slerp(f.rest, w * 0.9);
   }
 
   function playHost(type) {
