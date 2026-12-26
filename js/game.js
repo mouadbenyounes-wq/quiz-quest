@@ -864,7 +864,7 @@ function renderMenu() {
       <p class="field-label">Les équipes <span class="hint">(les prénoms sont facultatifs)</span></p>
       <div class="team-setup-row">${teamsHtml}</div>
 
-      <div class="menu-two-cols">
+      <div class="${hasLevels(s.theme) ? 'menu-two-cols' : ''}">
       <div class="time-mode-select">
         <p class="field-label">Niveau</p>
         <div class="menu-toggle-row">
