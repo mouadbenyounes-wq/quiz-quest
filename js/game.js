@@ -423,15 +423,27 @@ function startQuestion() {
   }
 
   m.question = pickQuestion(bankFor(round, m.players));
-  Voice.sayText(m.question.clues ? m.question.clues[0] : m.question.question, 300);
 
   if (Scene3D.isReady()) {
     Scene3D.setColor(round.color);
     Scene3D.setActiveTeam(m.answering);
     Scene3D.react('question');
   }
-  if (m.phase === 'answer') startTimer();
-  else { stopTimer(); state.timeLeft = null; render(); }
+  stopTimer();
+  if (m.phase === 'answer') {
+    // Le chrono attend que le présentateur ait lu la question et les propositions.
+    state.timeLeft = questionDuration();
+    state.timerMax = state.timeLeft;
+    m.reading = true;
+  } else state.timeLeft = null;
+  render();
+  const q = m.question;
+  Voice.sayQuestion(q.clues ? q.clues[0] : q.question, q.choices, 300, () => {
+    if (state.match !== m || m.question !== q) return;
+    m.reading = false;
+    if (m.phase === 'answer' && !state.paused) runTimer();
+    render();
+  });
 }
 
 // ---------- Annuler ----------
@@ -721,6 +733,7 @@ function questionDuration() {
 }
 
 function startTimer() {
+  if (state.match) state.match.reading = false;
   state.timeLeft = questionDuration();
   state.timerMax = state.timeLeft;
   render();
@@ -733,7 +746,7 @@ function stopTimer() {
 
 function runTimer() {
   stopTimer();
-  if (state.timeLeft == null || state.paused || (state.match && state.match.timedOut)) return;
+  if (state.timeLeft == null || state.paused || (state.match && (state.match.timedOut || state.match.reading))) return;
   state.timerHandle = setInterval(() => {
     state.timeLeft -= 1;
     if (state.timeLeft <= 0) {
@@ -756,11 +769,20 @@ function isPlaying() {
   return state.screen === 'match' || state.screen === 'roundintro';
 }
 
+// La voix a été coupée pendant la lecture des propositions : on lance le chrono.
+function endReading() {
+  const m = state.match;
+  if (!m || !m.reading) return;
+  m.reading = false;
+  if (m.phase === 'answer' && !state.paused) runTimer();
+}
+
 function togglePause() {
   if (!isPlaying()) return;
   state.paused = !state.paused;
   state.confirmQuit = false;
-  if (state.paused) { stopTimer(); Voice.stop(); }
+  // Couper la lecture en cours : le chrono repart à la reprise.
+  if (state.paused) { stopTimer(); Voice.stop(); if (state.match) state.match.reading = false; }
   render();
   if (!state.paused) runTimer();
 }
@@ -768,6 +790,7 @@ function togglePause() {
 function quitToMenu() {
   stopTimer();
   Voice.stop();
+  if (state.match) state.match.reading = false;
   if (isPlaying()) saveMatch(); // on pourra le reprendre depuis le menu
   state.paused = false;
   state.confirmQuit = false;
@@ -1352,8 +1375,8 @@ function handleAction(action, data) {
     case 'cancel-quit': state.confirmQuit = false; render(); break;
     case 'quit':
     case 'to-menu': quitToMenu(); break;
-    case 'toggle-sound': SoundEngine.toggleMute(); updateMuteBtn(); if (SoundEngine.isMuted()) Voice.stop(); render(); break;
-    case 'toggle-voice': Voice.toggle(); render(); break;
+    case 'toggle-sound': SoundEngine.toggleMute(); updateMuteBtn(); if (SoundEngine.isMuted()) { Voice.stop(); endReading(); } render(); break;
+    case 'toggle-voice': Voice.toggle(); endReading(); render(); break;
 
     case 'set-theme': s.theme = data.theme; saveSetup(); render(); break;
     case 'set-level': s.level = data.level; saveSetup(); render(); break;
@@ -1453,7 +1476,7 @@ document.addEventListener('keydown', (e) => {
   const key = e.key.toLowerCase();
   if (key === 'f') { toggleFullscreen(); return; }
   if ((key === 'escape' || key === 'p') && isPlaying()) { togglePause(); return; }
-  if (key === 'v' && isPlaying()) { Voice.toggle(); render(); return; }
+  if (key === 'v' && isPlaying()) { Voice.toggle(); endReading(); render(); return; }
   if (state.paused) return;
 
   if (key === 'enter' || key === ' ') {
@@ -1479,7 +1502,7 @@ function updateMuteBtn() {
 muteBtn.addEventListener('click', () => {
   SoundEngine.toggleMute();
   updateMuteBtn();
-  if (SoundEngine.isMuted()) Voice.stop();
+  if (SoundEngine.isMuted()) { Voice.stop(); endReading(); }
   if (!SoundEngine.isMuted()) SoundEngine.click();
 });
 updateMuteBtn();
