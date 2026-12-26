@@ -1005,15 +1005,23 @@ const Scene3D = (() => {
     const actions = {};
     gltf.animations.forEach((clip) => { actions[clip.name] = mixer.clipAction(clip); });
     const idle = actions.Idle || Object.values(actions)[0];
-    if (idle) idle.play();
+    if (idle) { idle.timeScale = 0; idle.play(); }
     const bones = partBones(model);
     const p = {
       kind, side, group, model, mixer, actions, current: idle, backAt: 0, uniforms, H, s, bones,
       last: performance.now(), pressAt: 0, rest: 'idle',
       // gauche de la scène : main gauche (vers le centre) ; droite : main droite
       arm: side === 0 ? { upper: bones.LeftArm, fore: bones.LeftForeArm, hand: bones.LeftHand }
-        : { upper: bones.RightArm, fore: bones.RightForeArm, hand: bones.RightHand }
+        : { upper: bones.RightArm, fore: bones.RightForeArm, hand: bones.RightHand },
+      // l'autre main (côté extérieur), posée elle aussi sur le buzzer au repos
+      arm2: side === 0 ? { upper: bones.RightArm, fore: bones.RightForeArm, hand: bones.RightHand }
+        : { upper: bones.LeftArm, fore: bones.LeftForeArm, hand: bones.LeftHand },
+      restW: 1
     };
+    // Pose de départ des os que l'on retouche en code : remise à chaque image
+    // (un os sans piste dans le clip garderait sinon la retouche précédente).
+    p.touched = [bones.Spine1, p.arm.upper, p.arm.fore, p.arm.hand, p.arm2.upper, p.arm2.fore, p.arm2.hand]
+      .filter(Boolean).map((b) => [b, b.quaternion.clone()]);
     p.buzzer = buildBuzzer(group, H, side === 0 ? 1 : -1);
     p.buzzer.group.position.y = lift;
     placePart(p);
@@ -1103,20 +1111,59 @@ const Scene3D = (() => {
     p.backAt = performance.now() + Math.min(PART_MAX[type] || 3000, next.getClip().duration * 1000);
   }
 
+  // Au repos : la première image de « Idle », figée (pas de balancement ni de
+  // tête qui tourne) ; les deux mains sont posées sur le buzzer par REST_HANDS.
   function partRest(p) {
-    const names = (PART_CLIPS[p.rest] || PART_CLIPS.idle).filter((n) => p.actions[n]);
-    return p.actions[names[0]] || p.actions.Idle;
+    return p.actions.Idle || Object.values(p.actions)[0];
   }
 
   const PP = new THREE.Vector3(), PE = new THREE.Vector3(), PT = new THREE.Vector3();
   const PA = new THREE.Vector3(), PB = new THREE.Vector3();
   const PQ = new THREE.Quaternion(), PW = new THREE.Quaternion(), PPQ = new THREE.Quaternion();
-  // Appui : la main du côté du présentateur descend sur le dôme (petit IK sur le bras et l'avant-bras).
-  function pressArm(p, w) {
-    const { upper, fore, hand } = p.arm;
+  // Mains sur le buzzer (repère du dôme, en unités de H) : de part et d'autre
+  // du sommet, le poignet un peu en retrait pour que les doigts couvrent le dôme.
+  const REST_HANDS = { x: 0.075, y: 0.045, z: -0.03 };
+  const HD = new THREE.Vector3(), HN = new THREE.Vector3(), HM = new THREE.Vector3(), HI = new THREE.Vector3(), HK = new THREE.Vector3();
+  const HC = new THREE.Vector3(), HQ = new THREE.Quaternion();
+  // Tourne la main pour que les doigts aillent vers C (monde) et que la paume
+  // regarde vers le bas (posée sur le dôme), dosé par w.
+  function handTo(p, arm, C, w) {
+    const pre = p.bones[arm.hand.name.replace(/^mixamorig:?/, '')] ? arm.hand.name.replace(/^mixamorig:?/, '') : null;
+    const b = (n) => p.bones[pre + n];
+    const mid = b('Middle1'), idx = b('Index1'), pin = b('Pinky1');
+    if (!pre || !mid || !idx || !pin || w <= 0) return;
+    const hand = arm.hand;
+    const anim = hand.quaternion.clone();
+    const left = pre.startsWith('Left');
+    for (let step = 0; step < 2; step++) {
+      hand.updateMatrixWorld(true);
+      hand.getWorldPosition(HK);
+      mid.getWorldPosition(HM);
+      HD.subVectors(HM, HK).normalize();              // axe des doigts actuel
+      HC.subVectors(C, HK).normalize();               // axe voulu
+      if (step === 0) {
+        HQ.setFromUnitVectors(HD, HC);
+      } else {
+        idx.getWorldPosition(HI);
+        pin.getWorldPosition(HN);
+        HI.sub(HN);                                     // travers de la main (auriculaire → index)
+        HN.crossVectors(HD, HI).normalize();            // normale de la paume
+        if (left) HN.negate();
+        // paume voulue : vers le bas, sans composante le long des doigts
+        HI.set(0, -1, 0).addScaledVector(HD, HD.y).normalize();
+        HN.addScaledVector(HD, -HN.dot(HD)).normalize();
+        HQ.setFromUnitVectors(HN, HI);
+      }
+      hand.getWorldQuaternion(PW);
+      hand.parent.getWorldQuaternion(PPQ);
+      hand.quaternion.copy(PPQ.invert().multiply(HQ).multiply(PW));
+    }
+    hand.quaternion.copy(anim.slerp(hand.quaternion, w));
+  }
+  // Petit IK sur le bras et l'avant-bras : amène le poignet sur PT (monde), dosé par w.
+  function armTo(arm, w) {
+    const { upper, fore, hand } = arm;
     if (!upper || !fore || !hand || w <= 0) return;
-    PT.set(0, 0, 0);
-    p.buzzer.top.localToWorld(PT.setY(p.H * BUZZ.d * 0.55 + p.H * 0.05 * (1 - w)));
     const chain = [fore, upper];
     const anim = chain.map((b) => b.quaternion.clone());
     for (let it = 0; it < 8; it++) {
@@ -1133,8 +1180,34 @@ const Scene3D = (() => {
       }
     }
     chain.forEach((b, i) => b.quaternion.copy(anim[i].slerp(b.quaternion, w)));
-    // le buste se penche un peu vers le buzzer
-    if (p.bones.Spine1) p.bones.Spine1.rotateX(0.12 * w);
+  }
+
+  // Repos : les deux mains sur le buzzer. Appui (w de 0 à 1) : la main côté
+  // présentateur se lève un peu et vient frapper le sommet du dôme.
+  function handsOnBuzzer(p, w, now) {
+    const H = p.H, top = p.buzzer.top, inner = p.buzzer.inner, r = p.restW;
+    // respiration légère, pour que le repos ne soit pas une statue
+    if (p.bones.Spine1 && r > 0) p.bones.Spine1.rotateX(Math.sin(now / 900 + p.side) * 0.012 * r + 0.06 * r);
+    const ty = H * BUZZ.d * 0.55;
+    if (r > 0 && p.arm2) {
+      PT.set(-inner * REST_HANDS.x * H, REST_HANDS.y * H, REST_HANDS.z * H);
+      top.localToWorld(PT);
+      armTo(p.arm2, r);
+      HC.set(0, ty * 0.8, REST_HANDS.z * H * 0.3);
+      handTo(p, p.arm2, top.localToWorld(HC.clone()), r);
+    }
+    const wi = Math.max(r, w);
+    if (wi <= 0) return;
+    const rx = inner * REST_HANDS.x * H, ry = REST_HANDS.y * H, rz = REST_HANDS.z * H;
+    const k = w * w * (3 - 2 * w);
+    // appui : le poignet vient juste derrière le sommet, les doigts frappent le dessus
+    const px = 0, py = ty + H * 0.03, pz = -H * 0.05;
+    PT.set(rx + (px - rx) * k, ry + (py - ry) * k + H * 0.07 * Math.sin(Math.PI * Math.min(1, w * 1.25)) * (1 - k), rz + (pz - rz) * k);
+    top.localToWorld(PT);
+    armTo(p.arm, wi);
+    const c = new THREE.Vector3(0, ty * 0.8 - H * 0.03 * k, REST_HANDS.z * H * 0.3 * (1 - k) + H * 0.06 * k);
+    handTo(p, p.arm, top.localToWorld(c), wi);
+    if (p.bones.Spine1) p.bones.Spine1.rotateX(0.06 * w);
   }
 
   function updateParts(now) {
@@ -1149,12 +1222,18 @@ const Scene3D = (() => {
           rest.setLoop(THREE.LoopRepeat, Infinity);
           rest.enabled = true;
           rest.setEffectiveWeight(1);
+          rest.timeScale = 0;
+          rest.time = 0;
           rest.play();
           if (p.current) rest.crossFadeFrom(p.current, 0.4, false);
           p.current = rest;
         }
       }
+      p.touched.forEach(([b, q]) => b.quaternion.copy(q));
       p.mixer.update(dt);
+      // les mains quittent le buzzer pendant les réactions (joie, applaudissements…)
+      const resting = p.current === partRest(p);
+      p.restW += ((resting ? 1 : 0) - p.restW) * Math.min(1, dt * 7);
       // appui sur le buzzer
       let w = 0;
       if (p.pressAt) {
@@ -1164,7 +1243,7 @@ const Scene3D = (() => {
         if (t >= down && !p.buzzer.hit) { p.buzzer.hit = true; p.buzzer.glow = 1; }
         if (t > down + hold + up) p.pressAt = 0;
       }
-      pressArm(p, w);
+      handsOnBuzzer(p, w, now);
       // le dôme s'enfonce sous la main, puis reste allumé un moment
       const b = p.buzzer;
       b.top.scale.y = 1 - 0.12 * Math.max(0, w * 2 - 1);
