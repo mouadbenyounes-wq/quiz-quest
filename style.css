@@ -1898,3 +1898,71 @@ body:has(.team-screen) #fullscreen-toggle { top: auto; bottom: 16px; }
 /* Choix des participants sur la scène (fille / garçon, à gauche et à droite) */
 .char-pick { text-align: center; }
 .char-pick .hint { margin: 0 0 4px; }
+
+/* ---------- Roue des challenges ---------- */
+.wheel-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(10, 6, 20, 0.7);
+  backdrop-filter: blur(2px);
+  animation: wheel-in 0.35s ease-out;
+}
+@keyframes wheel-in { from { opacity: 0; } to { opacity: 1; } }
+.wheel-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1.2vh;
+  padding: 2vh 3vw;
+  max-width: 96vw;
+  text-align: center;
+}
+.wheel-title {
+  margin: 0;
+  font-family: 'Press Start 2P', monospace;
+  font-size: clamp(0.9rem, 2.4vw, 1.6rem);
+  color: var(--gold);
+  text-shadow: 0 3px 0 #6b3f12;
+}
+.wheel-who { margin: 0; font-size: clamp(1rem, 2.2vw, 1.6rem); }
+.wheel-who b { color: var(--team-color, var(--gold)); filter: brightness(1.25); }
+.wheel-body { display: flex; align-items: center; justify-content: center; gap: 3vw; }
+.wheel-svg { width: min(58vh, 80vw); height: min(58vh, 80vw); filter: drop-shadow(0 10px 24px rgba(0, 0, 0, 0.55)); }
+.wheel-overlay.done .wheel-svg { width: min(46vh, 42vw); height: min(46vh, 42vw); transition: width 0.4s, height 0.4s; }
+.wheel-emoji { font-size: 17px; }
+.wheel-label { font-size: 7.6px; font-weight: 800; fill: #fff; paint-order: stroke; stroke: rgba(0, 0, 0, 0.45); stroke-width: 2px; }
+.wheel-hub { font-size: 15px; }
+.wheel-result:empty { display: none; }
+.wheel-result {
+  max-width: min(44vw, 640px);
+  padding: 2.4vh 2vw;
+  border: 3px solid var(--team-color, var(--gold));
+  border-radius: 18px;
+  background: var(--panel);
+  box-shadow: 0 0 30px color-mix(in srgb, var(--team-color, var(--gold)) 45%, transparent);
+  animation: wheel-pop 0.45s cubic-bezier(.2, 1.6, .4, 1);
+}
+@keyframes wheel-pop { from { transform: scale(0.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+.wheel-chip {
+  display: inline-block;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: var(--chip);
+  color: #fff;
+  font-weight: 800;
+  font-size: clamp(0.9rem, 1.8vw, 1.3rem);
+}
+.wheel-text { margin: 1.6vh 0 0; font-size: clamp(1.2rem, 2.9vw, 2.3rem); font-weight: 700; line-height: 1.3; }
+.wheel-actions { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; min-height: 3rem; }
+.wheel-actions .btn-primary, .wheel-actions .btn-secondary { width: auto; margin: 0; }
+@media (max-aspect-ratio: 1/1) {
+  .wheel-body { flex-direction: column; }
+  .wheel-overlay.done .wheel-svg { width: min(34vh, 70vw); height: min(34vh, 70vw); }
+  .wheel-result { max-width: 90vw; }
+}
+.wheel-overlay.settled, .wheel-overlay.settled .wheel-result { animation: none; }
+.wheel-overlay.settled .wheel-svg { transition: none; }

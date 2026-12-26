@@ -67,6 +67,25 @@
       return;
     }
 
+    if (s.wheel) {
+      const w = s.wheel;
+      const off = s.paused ? 'disabled' : '';
+      root.innerHTML = head + `<div class="card">
+          <h1>🎡 Roue des challenges</h1>
+          <p>Défi pour <b>${esc(w.who)}</b></p>
+          ${w.state === 'ready' ? '<p class="muted">La roue est prête : lance-la quand tout le monde regarde.</p>' : ''}
+          ${w.state === 'spinning' ? '<p class="muted">La roue tourne…</p>' : ''}
+          ${w.state === 'done' ? `<p class="msg">${esc(w.cat)}</p><p class="question">${esc(w.text)}</p>${w.hint ? `<p class="explain">💡 Réponse attendue : ${esc(w.hint)}</p>` : ''}` : ''}
+        </div>
+        <div class="controls">
+          ${w.state === 'ready' ? `<button class="primary" data-a="next" ${off}>Tourner la roue <kbd>Entrée</kbd></button><button data-a="wheel-skip" ${off}>Pas de challenge <kbd>S</kbd></button>` : ''}
+          ${w.state === 'done' ? `<button class="primary" data-a="next" ${off}>Challenge réussi 👏 <kbd>Entrée</kbd></button><button data-a="wheel-skip" ${off}>Passer <kbd>S</kbd></button>` : ''}
+          <button data-a="toggle-pause">${s.paused ? 'Reprendre' : 'Pause'}</button>
+          ${scoreButtons(off)}
+        </div>`;
+      return;
+    }
+
     const q = s.question;
     const answering = !s.paused && (s.phase === 'answer' || s.phase === 'steal');
     const off = s.paused ? 'disabled' : '';
@@ -90,7 +109,7 @@
         ${q.clues ? `<button data-a="clue" ${answering && s.phase === 'answer' && s.cluesShown < q.clues.length ? '' : 'disabled'}>Indice suivant <kbd>I</kbd></button>` : ''}
         <button data-a="joker" ${!s.paused && s.canJoker ? '' : 'disabled'}>Joker 50/50 <kbd>J</kbd></button>
         <button data-a="add-time" ${answering && s.timeLeft != null ? '' : 'disabled'}>+10 s <kbd>T</kbd></button>
-        <button class="primary" data-a="next" ${!s.paused && (s.phase === 'reveal' || s.phase === 'missed' || s.phase === 'announce' || s.timedOut) ? '' : 'disabled'}>${s.phase === 'missed' ? `Donner la main à ${esc(s.teams[(s.answering + 1) % s.teams.length].name)}` : s.phase === 'announce' ? 'Voir la réponse' : 'Suivant'} <kbd>Entrée</kbd></button>
+        <button class="primary" data-a="next" ${!s.paused && (s.phase === 'reveal' || s.phase === 'missed' || s.phase === 'announce' || s.timedOut) ? '' : 'disabled'}>${s.phase === 'missed' ? `Donner la main à ${esc(s.teams[(s.answering + 1) % s.teams.length].name)}` : s.phase === 'announce' ? 'Voir la réponse' : s.phase === 'reveal' && s.challengeDue ? '🎡 Roue des challenges' : 'Suivant'} <kbd>Entrée</kbd></button>
         <button data-a="toggle-pause">${s.paused ? 'Reprendre' : 'Pause'}</button>
         <button data-a="skip" ${s.paused || s.phase === 'reveal' ? 'disabled' : ''}>Passer la question <kbd>S</kbd></button>
         <button data-a="undo" ${s.paused || !s.canUndo ? 'disabled' : ''}>↩ Annuler <kbd>Z</kbd></button>

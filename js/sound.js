@@ -83,6 +83,9 @@ const SoundEngine = (() => {
       [1046.5, 1318.5, 1568].forEach((f, i) =>
         tone({ freq: f, duration: 0.3, delay: i * 0.07, type: 'sine', gain: 0.08 }));
     },
+    wheelTick() {
+      tone({ freq: 1400, duration: 0.03, type: 'square', gain: 0.05 });
+    },
     tick() {
       tone({ freq: 880, duration: 0.04, type: 'sine', gain: 0.06 });
     },

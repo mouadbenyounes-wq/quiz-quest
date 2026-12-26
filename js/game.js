@@ -115,6 +115,7 @@ function defaultSetup() {
     perTeam: CONFIG.TEAM_QUESTIONS_OPTIONS[1],
     timeMode: 'normal',
     characters: ['garcon', 'fille'],   // participants sur la scène : gauche, droite
+    challenges: true,                  // roue des challenges après une mauvaise réponse
     rounds: { vraifaux: true, quisuisje: true, buzzer: true, finale: true }
   };
 }
@@ -409,6 +410,8 @@ function startQuestion() {
   m.lastSelected = null;
   m.timedOut = false;
   m.undo = [];
+  m.toChallenge = [];
+  m.wheel = null;
 
   if (round.kind === 'buzzer') {
     m.players = m.teams.map(takePlayer);
@@ -451,7 +454,7 @@ function startQuestion() {
 
 // ---------- Annuler ----------
 
-const UNDO_FIELDS = ['teams', 'phase', 'answering', 'disabled', 'hidden', 'cluesShown', 'message', 'lastSelected', 'timedOut', 'lit'];
+const UNDO_FIELDS = ['teams', 'phase', 'answering', 'disabled', 'hidden', 'cluesShown', 'message', 'lastSelected', 'timedOut', 'lit', 'toChallenge'];
 
 // À appeler juste avant chaque action de l'animateur, pour pouvoir revenir en arrière.
 function remember() {
@@ -463,7 +466,7 @@ function remember() {
 
 function undo() {
   const m = state.match;
-  if (state.screen !== 'match' || state.paused || !m.undo.length || m.phase === 'announce') return;
+  if (state.screen !== 'match' || state.paused || !m.undo.length || m.phase === 'announce' || m.wheel) return;
   const snap = JSON.parse(m.undo.pop());
   // Même tour de réponse (joker, score…) : le chrono continue là où il en est.
   const sameTurn = snap.phase === m.phase && snap.answering === m.answering && !m.timedOut;
@@ -493,6 +496,7 @@ function resumeMatch() {
     state.match.pending = null;
     state.match.lastSelected = null;
   }
+  if (state.match.wheel && state.match.wheel.state === 'spinning') state.match.wheel.state = 'done';
   state.screen = saved.screen;
   state.timeLeft = saved.timeLeft;
   state.timerMax = saved.timerMax;
@@ -623,6 +627,7 @@ function verdict(index, phase) {
   const wrongTeam = m.answering;
   if (!wasTimedOut || index >= 0) later(() => SoundEngine.wrong()); // déjà joué quand le chrono est arrivé à zéro
   if (index >= 0) later(() => { if (Scene3D.isReady()) Scene3D.verdict(wrongTeam, false); });
+  if (index >= 0) m.toChallenge = (m.toChallenge || []).filter((t) => t !== wrongTeam).concat(wrongTeam);
   if (Scene3D.isReady()) { Scene3D.react('sad'); Scene3D.cheer('sad', m.answering); }
   const timeout = index < 0;
 
@@ -654,6 +659,7 @@ function verdict(index, phase) {
 // L'animateur passe la question (personne ne buzze, question déjà connue…).
 function skipQuestion() {
   const m = state.match;
+  if (state.screen === 'match' && !state.paused && m.wheel) { closeChallenge(false); return; }
   if (state.screen !== 'match' || state.paused || m.phase === 'reveal') return;
   remember();
   m.lastSelected = null;
@@ -731,6 +737,18 @@ function next() {
   if (m.timedOut) { answer(-1); return; }
   if (m.phase === 'missed') { startSteal(); return; }
   if (m.phase !== 'reveal') return;
+  if (m.wheel) {
+    if (m.wheel.state === 'ready') spinWheel();
+    else if (m.wheel.state === 'done') closeChallenge(true);
+    return;
+  }
+  if (challengeDue()) { openWheel(); return; }
+  advance();
+}
+
+// Après le verdict : question suivante, manche suivante ou résultats.
+function advance() {
+  const m = state.match;
   m.q++;
   if (m.q >= currentRound().count(state.match)) {
     m.q = 0;
@@ -740,6 +758,72 @@ function next() {
     return;
   }
   startQuestion();
+}
+
+// ---------- Roue des challenges ----------
+// Chaque équipe qui a donné une mauvaise réponse fait un petit défi à la fin de la
+// question (pas pour un temps écoulé). L'animateur lance la roue, puis valide.
+
+const wheelOn = () => state.setup.challenges !== false;
+const challengeDue = () => wheelOn() && (state.match.toChallenge || []).length > 0;
+
+function openWheel() {
+  const m = state.match;
+  const team = m.toChallenge[0];
+  const p = m.players[team];
+  m.wheel = { id: Date.now(), team, who: p ? `${p.name} (${m.teams[team].name})` : m.teams[team].name, state: 'ready', cat: null, item: null, rest: null };
+  SoundEngine.levelUp();
+  Voice.say('roue_intro', 300);
+  if (Scene3D.isReady()) Scene3D.react('talk');
+  render();
+}
+
+function spinWheel() {
+  const m = state.match;
+  const w = m.wheel;
+  if (!w || w.state !== 'ready') return;
+  Voice.stop();
+  const cat = Math.floor(Math.random() * CHALLENGES.length);
+  const c = CHALLENGES[cat];
+  // pas deux fois le même défi tant que la catégorie n'a pas été épuisée
+  let used = m.usedChallenges || [];
+  let free = c.list.map((_, i) => i).filter((i) => !used.includes(c.key + '_' + i));
+  if (!free.length) { used = used.filter((k) => !k.startsWith(c.key + '_')); free = c.list.map((_, i) => i); }
+  const item = free[Math.floor(Math.random() * free.length)];
+  m.usedChallenges = used.concat(c.key + '_' + item);
+  w.state = 'spinning';
+  w.cat = cat;
+  w.item = item;
+  w.rest = Wheel.spin(cat * Wheel.SEG + Wheel.SEG / 2 + (Math.random() - 0.5) * Wheel.SEG * 0.6, 5200, () => {
+    if (state.match !== m || m.wheel !== w || w.state !== 'spinning') return;
+    w.state = 'done';
+    SoundEngine.lantern();
+    Voice.say('defi_' + c.key + '_' + (item + 1), 400);
+    render();
+  });
+  render();
+}
+
+function closeChallenge(success) {
+  const m = state.match;
+  const w = m.wheel;
+  if (!w || w.state === 'spinning') return;
+  Voice.stop();
+  if (success && w.state === 'done') {
+    SoundEngine.applause();
+    if (Scene3D.isReady()) { Scene3D.react('happy'); Scene3D.cheer('happy', w.team); }
+  }
+  m.toChallenge = m.toChallenge.slice(1);
+  m.wheel = null;
+  if (challengeDue()) { openWheel(); return; }
+  advance();
+}
+
+function wheelView() {
+  const m = state.match;
+  if (state.screen !== 'match' || !m || !m.wheel) return null;
+  const w = m.wheel;
+  return { ...w, color: m.teams[w.team].color, text: w.cat != null ? CHALLENGES[w.cat].list[w.item].text : '' };
 }
 
 function showResult() {
@@ -904,6 +988,8 @@ function render() {
   app.classList.toggle('same-view', view === lastView);
   lastView = view;
   app.innerHTML = views[state.screen]() + (isPlaying() ? renderPause() : '');
+  const wheelNode = Wheel.sync(isPlaying() ? wheelView() : null);
+  if (wheelNode) app.insertBefore(wheelNode, app.querySelector('.pause-overlay'));
   // Après le HTML : sans la barre de défilement du menu, la salle prend toute la largeur.
   if (Scene3D.isAvailable() && Scene3D.isReady()) {
     if (state.screen === 'menu' || state.screen === 'editor') Scene3D.hide();
@@ -1040,7 +1126,9 @@ function renderMenu() {
         <div class="menu-toggle-row">
           ${toggleBtn('noop', '', true, `${FANOUS} Questions ×${s.perTeam * s.teams.length}`)}
           ${OPTIONAL_ROUNDS.map((k) => toggleBtn('toggle-round', `data-round="${k}"`, s.rounds[k], `${ROUNDS[k].icon} ${ROUNDS[k].title}`)).join('')}
+          ${toggleBtn('toggle-challenges', '', s.challenges !== false, '🎡 Roue des challenges')}
         </div>
+        ${s.challenges !== false ? '<p class="hint theme-hint">Après une mauvaise réponse, le participant fait un petit défi tiré par la roue (sport, Coran, invocations…).</p>' : ''}
       </div>
 
       <div class="menu-two-cols">
@@ -1165,12 +1253,12 @@ function renderMatch() {
 
   // L'animateur garde la main : bouton pour passer à l'étape suivante.
   let nextBtn = '';
-  if (revealed) nextBtn = last ? 'Voir les résultats 🏆' : 'Question suivante ▶';
+  if (revealed) nextBtn = challengeDue() ? '🎡 Roue des challenges ▶' : last ? 'Voir les résultats 🏆' : 'Question suivante ▶';
   else if (m.phase === 'missed') nextBtn = `Donner la main à ${escapeHtml(m.teams[nextTeam(m.answering)].name)} ▶`;
   else if (m.timedOut) nextBtn = 'Continuer ▶';
   else if (m.phase === 'announce') nextBtn = 'Voir la réponse ▶';
   const actions = [
-    m.undo.length && (revealed || m.phase === 'missed') ? '<button class="btn-secondary team-undo" data-action="undo" title="Revenir en arrière (touche Z)">↩ Annuler</button>' : '',
+    m.undo.length && !m.wheel && (revealed || m.phase === 'missed') ? '<button class="btn-secondary team-undo" data-action="undo" title="Revenir en arrière (touche Z)">↩ Annuler</button>' : '',
     nextBtn ? `<button class="btn-primary team-next" data-action="next">${nextBtn}</button>` : '',
     m.phase === 'buzz' ? '<button class="btn-secondary team-undo" data-action="skip" title="Touche S">Personne ne buzze ? Voir la réponse</button>' : ''
   ].join('');
@@ -1255,6 +1343,7 @@ function renderPause() {
         </div>
         <button class="btn-secondary" data-action="toggle-sound">${SoundEngine.isMuted() ? '🔇 Son coupé' : '🔊 Son activé'}</button>
         <button class="btn-secondary" data-action="toggle-voice">${Voice.isOff() ? '🤐 Voix du présentateur coupée' : '🗣️ Voix du présentateur activée'} (V)</button>
+        <button class="btn-secondary" data-action="toggle-challenges">${s.challenges !== false ? '🎡 Roue des challenges activée' : '🎡 Roue des challenges coupée'}</button>
         <button class="btn-secondary" data-action="open-presenter">📺 Vue animateur</button>
         ${state.confirmQuit
           ? `<p class="quit-confirm">Quitter ? Tu pourras reprendre ce match depuis le menu.</p>
@@ -1437,7 +1526,13 @@ function publish() {
       players: m.players.map((p) => p && p.name),
       question: m.question, cluesShown: m.cluesShown, disabled: m.disabled, hidden: m.hidden,
       canJoker: canJoker(), canUndo: m.undo.length > 0,
-      message: m.message, lit: m.lit, goal: m.goal
+      message: m.message, lit: m.lit, goal: m.goal,
+      challengeDue: challengeDue(),
+      wheel: m.wheel && (() => {
+        const w = wheelView();
+        const c = w.cat != null ? CHALLENGES[w.cat] : null;
+        return { who: w.who, state: w.state, cat: c && `${c.icon} ${c.label}`, text: w.text, hint: c ? c.list[w.item].hint || '' : '' };
+      })()
     });
   }
   channel.postMessage({ type: 'state', state: snap });
@@ -1492,6 +1587,8 @@ function handleAction(action, data) {
       break;
     }
     case 'toggle-round': s.rounds[data.round] = !s.rounds[data.round]; saveSetup(); render(); break;
+    case 'toggle-challenges': s.challenges = !wheelOn(); saveSetup(); render(); break;
+    case 'wheel-skip': if (!state.paused) closeChallenge(false); break;
     case 'add-player': {
       const t = Number(data.team);
       s.teams[t].players.push({ name: '', level: 'petits' });
