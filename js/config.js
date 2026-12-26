@@ -13,12 +13,22 @@ const CONFIG = {
   ROUND_QSJ_PER_TEAM: 2,             // manche Qui suis-je ?
   ROUND_BUZZER_QUESTIONS: 6,         // manche Buzzer (au total)
 
-  BUZZER_KEYS: ['a', 'l'],  // touche de buzzer de l'équipe 1 et de l'équipe 2
+  BUZZER_KEYS: ['a', 'l', 'q', 'm'],  // touche de buzzer des équipes 1, 2, 3 et 4
 
   // Lanternes de la salle : une s'allume à chaque bonne réponse, quelle que soit l'équipe.
   // Objectif = ce pourcentage du nombre total de questions (entre 6 et 16 lanternes).
   HALL_LANTERNS_RATIO: 0.6,
 
-  TEAM_DEFAULT_NAMES: ['Équipe Bleue', 'Équipe Orange'],
-  TEAM_COLORS: ['#29b6f6', '#ffa726']
+  // De 2 à 4 équipes. Chaque équipe choisit sa couleur (cartes et lanternes).
+  MAX_TEAMS: 4,
+  TEAM_COLORS: [
+    { name: 'Bleue', hex: '#29b6f6' },
+    { name: 'Orange', hex: '#ffa726' },
+    { name: 'Verte', hex: '#66bb6a' },
+    { name: 'Violette', hex: '#ab47bc' },
+    { name: 'Rouge', hex: '#ef5350' },
+    { name: 'Rose', hex: '#f48fb1' },
+    { name: 'Jaune', hex: '#ffee58' },
+    { name: 'Turquoise', hex: '#1de9b6' }
+  ]
 };

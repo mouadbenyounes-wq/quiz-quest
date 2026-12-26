@@ -66,27 +66,27 @@ const FANOUS = '<i class="fanous"></i>';
 const ROUNDS = {
   classique: {
     title: 'Questions', icon: FANOUS, kind: 'turns', bank: 'player', color: 0xffd54f,
-    count: (s) => s.perTeam * 2, points: () => CONFIG.TEAM_POINTS_CORRECT, steal: () => CONFIG.TEAM_POINTS_STEAL,
-    rules: () => `Chaque équipe répond à tour de rôle. Bonne réponse : +${CONFIG.TEAM_POINTS_CORRECT}. En cas d'erreur, l'autre équipe peut tenter sa chance : +${CONFIG.TEAM_POINTS_STEAL}.`
+    count: (s) => s.perTeam * s.teams.length, points: () => CONFIG.TEAM_POINTS_CORRECT, steal: () => CONFIG.TEAM_POINTS_STEAL,
+    rules: () => `Chaque équipe répond à tour de rôle. Bonne réponse : +${CONFIG.TEAM_POINTS_CORRECT}. En cas d'erreur, l'équipe suivante peut tenter sa chance : +${CONFIG.TEAM_POINTS_STEAL}.`
   },
   vraifaux: {
     title: 'Vrai ou Faux', icon: '⚖️', kind: 'turns', bank: 'vraifaux', color: 0x81c784, timeFactor: 0.5,
-    count: () => CONFIG.ROUND_VF_PER_TEAM * 2, points: () => 1, steal: () => 0,
+    count: (s) => CONFIG.ROUND_VF_PER_TEAM * s.teams.length, points: () => 1, steal: () => 0,
     rules: () => 'La lanterne dit une phrase : vrai ou faux ? Réponds vite ! Bonne réponse : +1.'
   },
   quisuisje: {
     title: 'Qui suis-je ?', icon: '❓', kind: 'turns', bank: 'quisuisje', color: 0xba68c8, timeFactor: 1.5,
-    count: () => CONFIG.ROUND_QSJ_PER_TEAM * 2, points: (m) => Math.max(1, 4 - m.cluesShown), steal: () => 1,
+    count: (s) => CONFIG.ROUND_QSJ_PER_TEAM * s.teams.length, points: (m) => Math.max(1, 4 - m.cluesShown), steal: () => 1,
     rules: () => "Les indices apparaissent un par un (touche I). Trouvé avec 1 indice : +3, avec 2 : +2, avec 3 : +1. Vous pouvez répondre quand vous voulez !"
   },
   buzzer: {
     title: 'Buzzer', icon: '🔔', kind: 'buzzer', bank: 'level', color: 0x4fc3f7,
     count: () => CONFIG.ROUND_BUZZER_QUESTIONS, points: () => CONFIG.TEAM_POINTS_CORRECT, steal: () => CONFIG.TEAM_POINTS_STEAL,
-    rules: () => `Un joueur de chaque équipe s'avance. La première équipe qui buzze répond ! Touche ${CONFIG.BUZZER_KEYS[0].toUpperCase()} pour l'équipe 1, touche ${CONFIG.BUZZER_KEYS[1].toUpperCase()} pour l'équipe 2 (ou cliquez sur la carte de l'équipe).`
+    rules: (m) => `Un joueur de chaque équipe s'avance. La première équipe qui buzze répond ! ${m.teams.map((t, i) => `Touche ${CONFIG.BUZZER_KEYS[i].toUpperCase()} pour ${t.name}`).join(', ')} (ou cliquez sur la carte de l'équipe).`
   },
   finale: {
     title: 'Question finale', icon: '⭐', kind: 'turns', bank: 'player', color: 0xffb74d,
-    count: () => 2, points: () => CONFIG.TEAM_POINTS_CORRECT * 2, steal: () => CONFIG.TEAM_POINTS_STEAL * 2,
+    count: (s) => s.teams.length, points: () => CONFIG.TEAM_POINTS_CORRECT * 2, steal: () => CONFIG.TEAM_POINTS_STEAL * 2,
     rules: () => `Une dernière question pour chaque équipe, et les points comptent double : +${CONFIG.TEAM_POINTS_CORRECT * 2} !`
   }
 };
@@ -94,9 +94,22 @@ const OPTIONAL_ROUNDS = ['vraifaux', 'quisuisje', 'buzzer', 'finale'];
 
 const CHEERS = ['Bravo', 'MachaAllah', 'Excellent', 'Super', 'Bien joué'];
 
+// Couleurs des équipes (config.js) : nom par défaut « Équipe Bleue »…
+const colorInfo = (hex) => CONFIG.TEAM_COLORS.find((c) => c.hex === hex) || CONFIG.TEAM_COLORS[0];
+const teamDefaultName = (hex) => `Équipe ${colorInfo(hex).name}`;
+// Première couleur qu'aucune autre équipe n'a prise.
+const freeColor = (teams) => (CONFIG.TEAM_COLORS.find((c) => !teams.some((t) => t.color === c.hex)) || CONFIG.TEAM_COLORS[0]).hex;
+function newTeam(teams) {
+  const color = freeColor(teams);
+  return { name: teamDefaultName(color), color, players: [] };
+}
+
 function defaultSetup() {
+  const teams = [];
+  teams.push(newTeam(teams));
+  teams.push(newTeam(teams));
   return {
-    teams: CONFIG.TEAM_DEFAULT_NAMES.map((name) => ({ name, players: [] })),
+    teams,
     theme: 'ramadan',
     level: 'mix',
     perTeam: CONFIG.TEAM_QUESTIONS_OPTIONS[1],
@@ -108,8 +121,15 @@ function defaultSetup() {
 function loadSetup() {
   try {
     const saved = JSON.parse(localStorage.getItem(SETUP_KEY));
-    if (saved && saved.teams && saved.teams.length === 2) {
+    if (saved && saved.teams && saved.teams.length >= 2 && saved.teams.length <= CONFIG.MAX_TEAMS) {
       const d = defaultSetup();
+      // anciens réglages sans couleur : bleu, orange, puis les suivantes
+      const teams = [];
+      saved.teams.forEach((t) => {
+        const ok = CONFIG.TEAM_COLORS.some((c) => c.hex === t.color) && !teams.some((u) => u.color === t.color);
+        teams.push({ ...t, color: ok ? t.color : freeColor(teams), players: t.players || [] });
+      });
+      saved.teams = teams;
       return { ...d, ...saved, theme: THEMES[saved.theme] && !THEMES[saved.theme].hidden ? saved.theme : d.theme, rounds: { ...d.rounds, ...saved.rounds } };
     }
   } catch (e) { /* réglages illisibles : on repart des valeurs par défaut */ }
@@ -320,8 +340,8 @@ function bankFor(round, players) {
 function startMatch() {
   const s = state.setup;
   const teams = s.teams.map((t, i) => ({
-    name: (t.name || '').trim() || CONFIG.TEAM_DEFAULT_NAMES[i],
-    color: CONFIG.TEAM_COLORS[i],
+    name: (t.name || '').trim() || teamDefaultName(t.color),
+    color: t.color,
     players: t.players.filter((p) => (p.name || '').trim()).map((p) => ({ name: p.name.trim(), level: p.level })),
     next: 0, score: 0, correct: 0, joker: true
   }));
@@ -392,11 +412,11 @@ function startQuestion() {
     m.answering = null;
     m.phase = 'buzz';
     const names = m.players.map((p, i) => (p ? p.name : m.teams[i].name));
-    m.message = { type: 'info', text: `${names[0]} 🆚 ${names[1]} : préparez-vous à buzzer !` };
+    m.message = { type: 'info', text: `${names.join(' 🆚 ')} : préparez-vous à buzzer !` };
   } else {
-    m.answering = (m.q + m.r) % 2;
+    m.answering = (m.q + m.r) % m.teams.length;
     const p = takePlayer(m.teams[m.answering]);
-    m.players = [null, null];
+    m.players = m.teams.map(() => null);
     m.players[m.answering] = p;
     m.phase = 'answer';
     m.message = { type: 'info', text: p ? `Au tour de ${p.name} (${m.teams[m.answering].name}) !` : `Au tour de ${m.teams[m.answering].name} !` };
@@ -529,7 +549,7 @@ function answer(index) {
     m.phase = 'missed';
     m.lastSelected = null;
     state.timeLeft = null;
-    const other = m.teams[1 - m.answering];
+    const other = m.teams[nextTeam(m.answering)];
     m.message = { type: 'ko', text: `${timeout ? 'Temps écoulé' : 'Presque'} ! La main passe à ${other.name}…` };
     if (Scene3D.isReady()) Scene3D.setActiveTeam(null);
     Voice.sayLine('missed', 600);
@@ -553,12 +573,17 @@ function skipQuestion() {
   reveal();
 }
 
+// Après une erreur, la main passe à l'équipe suivante.
+function nextTeam(i) {
+  return (i + 1) % state.match.teams.length;
+}
+
 function startSteal() {
   const m = state.match;
   remember();
   const round = currentRound();
   m.phase = 'steal';
-  m.answering = 1 - m.answering;
+  m.answering = nextTeam(m.answering);
   if (m.question.clues) m.cluesShown = m.question.clues.length;
   const other = m.teams[m.answering];
   const p = m.players[m.answering];
@@ -833,9 +858,19 @@ function renderMenu() {
   const saved = loadSavedMatch();
 
   const teamsHtml = s.teams.map((t, ti) => `
-    <div class="team-setup" style="--team-color:${CONFIG.TEAM_COLORS[ti]}">
-      <input class="menu-input team-setup-name" data-bind="team-name" data-team="${ti}" type="text" maxlength="18"
-        value="${escapeHtml(t.name)}" aria-label="Nom de l'équipe ${ti + 1}">
+    <div class="team-setup" style="--team-color:${t.color}">
+      <div class="team-setup-head">
+        <input class="menu-input team-setup-name" data-bind="team-name" data-team="${ti}" type="text" maxlength="18"
+          value="${escapeHtml(t.name)}" aria-label="Nom de l'équipe ${ti + 1}">
+        ${s.teams.length > 2 ? `<button class="player-remove" data-action="remove-team" data-team="${ti}" aria-label="Retirer cette équipe" title="Retirer cette équipe">✕</button>` : ''}
+      </div>
+      <div class="color-row" role="group" aria-label="Couleur de l'équipe">
+        ${CONFIG.TEAM_COLORS.map((c) => {
+          const taken = c.hex !== t.color && s.teams.some((u) => u.color === c.hex);
+          return `<button class="color-swatch ${c.hex === t.color ? 'active' : ''}" style="--swatch:${c.hex}" data-action="set-team-color"
+            data-team="${ti}" data-color="${c.hex}" ${taken ? 'disabled' : ''} title="${c.name}${taken ? ' (déjà prise)' : ''}" aria-label="${c.name}"></button>`;
+        }).join('')}
+      </div>
       <div class="player-list">
         ${t.players.map((p, pi) => `
           <div class="player-row">
@@ -863,6 +898,7 @@ function renderMenu() {
       </div>` : ''}
       <p class="field-label">Les équipes <span class="hint">(les prénoms sont facultatifs)</span></p>
       <div class="team-setup-row">${teamsHtml}</div>
+      ${s.teams.length < CONFIG.MAX_TEAMS ? `<button class="player-add team-add" data-action="add-team">+ Ajouter une équipe</button>` : ''}
 
       <div class="${hasLevels(s.theme) ? 'menu-two-cols' : ''}">
       <div class="time-mode-select">
@@ -883,7 +919,7 @@ function renderMenu() {
       <div class="time-mode-select">
         <p class="field-label">Manches</p>
         <div class="menu-toggle-row">
-          ${toggleBtn('noop', '', true, `${FANOUS} Questions ×${s.perTeam * 2}`)}
+          ${toggleBtn('noop', '', true, `${FANOUS} Questions ×${s.perTeam * s.teams.length}`)}
           ${OPTIONAL_ROUNDS.map((k) => toggleBtn('toggle-round', `data-round="${k}"`, s.rounds[k], `${ROUNDS[k].icon} ${ROUNDS[k].title}`)).join('')}
         </div>
       </div>
@@ -933,7 +969,7 @@ function renderRoundIntro() {
   <div class="screen round-intro">
     <div class="round-intro-tag">${m.theme && m.theme !== 'general' ? THEMES[m.theme].label + ' · ' : ''}Manche ${m.r + 1} / ${m.rounds.length}</div>
     <h2>${round.icon} ${round.title}</h2>
-    <p>${escapeHtml(round.rules())}</p>
+    <p>${escapeHtml(round.rules(m))}</p>
     <div class="round-intro-scores">
       ${m.teams.map((t) => `<span style="--team-color:${t.color}"><b>${escapeHtml(t.name)}</b> ${t.score}</span>`).join('')}
       ${renderLanternHud()}
@@ -1010,7 +1046,7 @@ function renderMatch() {
   // L'animateur garde la main : bouton pour passer à l'étape suivante.
   let nextBtn = '';
   if (revealed) nextBtn = last ? 'Voir les résultats 🏆' : 'Question suivante ▶';
-  else if (m.phase === 'missed') nextBtn = `Donner la main à ${escapeHtml(m.teams[1 - m.answering].name)} ▶`;
+  else if (m.phase === 'missed') nextBtn = `Donner la main à ${escapeHtml(m.teams[nextTeam(m.answering)].name)} ▶`;
   else if (m.timedOut) nextBtn = 'Continuer ▶';
   const actions = [
     m.undo.length && (revealed || m.phase === 'missed') ? '<button class="btn-secondary team-undo" data-action="undo" title="Revenir en arrière (touche Z)">↩ Annuler</button>' : '',
@@ -1022,17 +1058,21 @@ function renderMatch() {
     ? `<div class="team-explain">✅ Réponse : <strong>${escapeHtml(q.choices[q.answer])}</strong>${q.explain ? `<br><span>${escapeHtml(q.explain)}</span>` : ''}</div>`
     : '';
 
+  const center = `
+        <div class="progress-tag">${round.icon} ${round.title} · ${m.q + 1} / ${roundCount} ${renderLanternHud()}</div>
+        ${bubble}`;
+
   return `
   <div class="screen team-screen">
     <button class="pause-btn" data-action="toggle-pause" aria-label="Menu pause">☰</button>
-    <div class="team-top">
+    ${m.teams.length === 2 ? `<div class="team-top">
       ${renderTeamCard(m.teams[0], 0)}
-      <div class="team-center">
-        <div class="progress-tag">${round.icon} ${round.title} · ${m.q + 1} / ${roundCount} ${renderLanternHud()}</div>
-        ${bubble}
-      </div>
+      <div class="team-center">${center}</div>
       ${renderTeamCard(m.teams[1], 1)}
-    </div>
+    </div>` : `<div class="team-top many" style="--teams:${m.teams.length}">
+      ${m.teams.map((t, i) => renderTeamCard(t, i)).join('')}
+      <div class="team-center">${center}</div>
+    </div>`}
 
     <div class="team-bottom">
       <div class="team-message team-message-${m.message.type}">${escapeHtml(m.message.text)}</div>
@@ -1047,15 +1087,18 @@ function renderMatch() {
 
 function renderResult() {
   const m = state.match;
-  const [a, b] = m.teams;
-  const tie = a.score === b.score;
-  const winner = a.score > b.score ? a : b;
+  const best = Math.max(...m.teams.map((t) => t.score));
+  const winners = m.teams.filter((t) => t.score === best);
+  const names = winners.map((t) => escapeHtml(t.name));
+  const title = winners.length === m.teams.length ? '🤝 Égalité parfaite !'
+    : winners.length > 1 ? `🏆 Égalité en tête : ${names.slice(0, -1).join(', ')} et ${names[names.length - 1]} !`
+    : `🏆 Victoire : ${names[0]} !`;
   const allLit = m.lit >= m.goal;
   return `
   <div class="screen end-screen victory-screen team-result">
-    <h2>${tie ? '🤝 Égalité parfaite !' : `🏆 Victoire : ${escapeHtml(winner.name)} !`}</h2>
-    <div class="team-result-scores">
-      ${[a, b].map((t) => `
+    <h2>${title}</h2>
+    <div class="team-result-scores" style="--teams:${m.teams.length}">
+      ${m.teams.map((t) => `
         <div class="team-card" style="--team-color:${t.color}">
           <div class="team-card-name">${escapeHtml(t.name)}</div>
           <div class="team-card-score">${t.score}</div>
@@ -1266,8 +1309,9 @@ function publish() {
   if (m && state.screen !== 'menu' && state.screen !== 'editor') {
     const round = currentRound();
     Object.assign(snap, {
-      round: { title: round.title, icon: round.icon, rules: round.rules(), index: Math.min(m.r, m.rounds.length - 1), count: m.rounds.length, q: m.q, qCount: round.count(state.match) },
+      round: { title: round.title, icon: round.icon, rules: round.rules(m), index: Math.min(m.r, m.rounds.length - 1), count: m.rounds.length, q: m.q, qCount: round.count(state.match) },
       teams: m.teams.map((t) => ({ name: t.name, color: t.color, score: t.score, joker: t.joker })),
+      buzzKeys: CONFIG.BUZZER_KEYS.slice(0, m.teams.length),
       phase: m.phase, answering: m.answering, timedOut: !!m.timedOut,
       players: m.players.map((p) => p && p.name),
       question: m.question, cluesShown: m.cluesShown, disabled: m.disabled, hidden: m.hidden,
@@ -1332,6 +1376,22 @@ function handleAction(action, data) {
       s.teams[t].players.push({ name: '', level: 'petits' });
       saveSetup();
       state.focusAfterRender = `[data-bind="player-name"][data-team="${t}"][data-player="${s.teams[t].players.length - 1}"]`;
+      render();
+      break;
+    }
+    case 'add-team':
+      if (s.teams.length < CONFIG.MAX_TEAMS) { s.teams.push(newTeam(s.teams)); saveSetup(); render(); }
+      break;
+    case 'remove-team':
+      if (s.teams.length > 2) { s.teams.splice(Number(data.team), 1); saveSetup(); render(); }
+      break;
+    case 'set-team-color': {
+      const t = s.teams[Number(data.team)];
+      if (s.teams.some((u) => u !== t && u.color === data.color)) break;
+      // le nom suit la couleur tant qu'il n'a pas été changé à la main
+      if (!t.name.trim() || t.name === teamDefaultName(t.color)) t.name = teamDefaultName(data.color);
+      t.color = data.color;
+      saveSetup();
       render();
       break;
     }
@@ -1409,7 +1469,7 @@ document.addEventListener('keydown', (e) => {
   else if (key === 's') skipQuestion();
   else if (key === 'z') undo();
   else if (key === 'r') Voice.replay();
-  else if (CONFIG.BUZZER_KEYS.includes(key)) buzz(CONFIG.BUZZER_KEYS.indexOf(key));
+  else if (CONFIG.BUZZER_KEYS.indexOf(key) !== -1 && CONFIG.BUZZER_KEYS.indexOf(key) < state.match.teams.length) buzz(CONFIG.BUZZER_KEYS.indexOf(key));
 });
 
 const muteBtn = document.getElementById('mute-toggle');

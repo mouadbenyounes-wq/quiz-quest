@@ -1828,3 +1828,58 @@ body:has(.team-screen) #fullscreen-toggle { top: auto; bottom: 16px; }
   .team-result .collective { font-size: 1rem; padding: 8px 10px; margin: 0 0 10px; }
   .team-result-msg { font-size: 1rem; line-height: 1.35; margin: 8px 0 12px; }
 }
+
+/* ---------- 3 ou 4 équipes, couleur au choix ---------- */
+
+.team-setup-head { display: flex; gap: 4px; align-items: center; }
+.color-row { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+.color-swatch {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 3px solid transparent;
+  background: var(--swatch);
+  cursor: pointer;
+  padding: 0;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5) inset;
+}
+.color-swatch.active { border-color: #fff; box-shadow: 0 0 0 2px var(--swatch), 0 0 10px var(--swatch); }
+.color-swatch:disabled { opacity: 0.18; cursor: not-allowed; }
+.team-add { display: block; width: 100%; margin: 2px 0 10px; --team-color: var(--gold); }
+
+/* En match : les équipes côte à côte en haut, la question dessous. */
+.team-top.many { grid-template-columns: repeat(var(--teams), minmax(0, 1fr)); gap: 8px 12px; }
+.team-top.many > .team-center { grid-column: 1 / -1; order: 1; }
+.team-top.many > .team-card {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 2px 8px;
+  padding: 6px 12px;
+  border-width: 3px;
+  border-radius: 12px;
+  text-align: left;
+}
+.team-top.many .team-card.active { transform: none; }
+.team-top.many .team-card-name { font-size: 1.1rem; }
+.team-top.many .team-card-score { grid-column: 2; grid-row: 1; font-size: 1.5rem; margin: 0; }
+.team-top.many .team-card-player,
+.team-top.many .team-card-turn,
+.team-top.many .team-card-tools { grid-column: 1 / -1; margin: 0; }
+.team-top.many .team-card-turn { padding: 1px 6px; text-align: center; }
+
+.team-result-scores[style*="--teams"] { grid-template-columns: repeat(min(var(--teams), 4), minmax(0, 1fr)); }
+
+@media (max-width: 760px) {
+  .team-top.many { grid-template-columns: 1fr 1fr; }
+  .team-result-scores[style*="--teams"] { grid-template-columns: 1fr 1fr; }
+}
+
+/* Téléphone couché : les équipes empilées sur deux colonnes, à gauche. */
+@media (max-height: 480px) and (min-aspect-ratio: 5/4) {
+  .team-top.many > .team-card { grid-row: auto; align-self: start; grid-template-columns: 1fr; text-align: center; }
+  .team-top.many > .team-card:nth-child(odd) { grid-column: 1; }
+  .team-top.many > .team-card:nth-child(even) { grid-column: 2; }
+  .team-top.many .team-card-score { grid-column: 1; grid-row: auto; }
+  .team-top.many > .team-center { grid-column: 3; grid-row: 1; order: 0; }
+}

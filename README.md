@@ -15,7 +15,7 @@ Sans les scripts : `python3 -m http.server 8000` dans ce dossier, puis ouvre `ht
 
 ## Préparer le match (menu)
 
-- **Équipes** : nom de chaque équipe et, si tu veux, les prénoms des joueurs. Le jeu appelle alors les joueurs à tour de rôle.
+- **Équipes** : de 2 à 4 équipes (**+ Ajouter une équipe**, ✕ pour en retirer une). Chaque équipe choisit sa couleur parmi 8 : elle colore sa carte et les lanternes quand c'est son tour. Tu peux aussi donner un nom à l'équipe et, si tu veux, les prénoms des joueurs : le jeu les appelle alors à tour de rôle.
 - **Niveau** : **Ramadan normal** ou **Ramadan difficile** (le jeûne, le Coran, la Nuit du Destin, l'Aïd…), d'après le Coran et des hadiths authentiques, avec des questions différentes dans chaque niveau : `js/data/ramadan.js` et `js/data/ramadan-difficile.js`.
 - Thèmes cachés : **Religion (général)** (`js/data/questions.js`) et **Histoire de Youssouf** (`js/data/youssouf.js`) sont toujours dans les fichiers mais n'apparaissent plus dans le menu. Pour en remettre un, enlève `hidden: true` à son entrée dans `THEMES` (et aux banques correspondantes dans `BANK_INFO` pour l'éditeur), en haut de `js/game.js`.
 - **Manches** : la manche Questions est toujours là ; Vrai ou Faux, Qui suis-je ?, Buzzer et Question finale peuvent être activées ou non.
@@ -25,17 +25,17 @@ Sans les scripts : `python3 -m http.server 8000` dans ce dossier, puis ouvre `ht
 
 | Manche | Principe | Points |
 |---|---|---|
-| 🏮 Questions | À tour de rôle, 4 réponses au choix | +2, ou +1 si l'autre équipe rattrape une erreur |
+| 🏮 Questions | À tour de rôle, 4 réponses au choix | +2, ou +1 si l'équipe suivante rattrape une erreur |
 | ⚖️ Vrai ou Faux | Une phrase, vrai ou faux ? | +1 |
 | ❓ Qui suis-je ? | Les indices apparaissent un par un (touche I) | +3 / +2 / +1 selon le nombre d'indices |
-| 🔔 Buzzer | Un joueur de chaque équipe, le premier qui buzze répond | +2, ou +1 pour l'autre équipe |
+| 🔔 Buzzer | Un joueur de chaque équipe, le premier qui buzze répond | +2, ou +1 pour l'équipe suivante |
 | ⭐ Question finale | Une question par équipe | Points doublés |
 
-On ne perd jamais de points. Chaque équipe a un **joker 50/50** pour tout le match. Rien ne passe tout seul : après une erreur, c'est l'animateur qui donne la main à l'autre équipe ; quand le chrono arrive à zéro, le jeu attend (**T** ou **+10 s** pour donner 10 secondes de plus, **Entrée** pour continuer) ; après la réponse, il attend **Entrée** pour passer à la question suivante.
+On ne perd jamais de points. Chaque équipe a un **joker 50/50** pour tout le match. Rien ne passe tout seul : après une erreur, c'est l'animateur qui donne la main à l'équipe suivante ; quand le chrono arrive à zéro, le jeu attend (**T** ou **+10 s** pour donner 10 secondes de plus, **Entrée** pour continuer) ; après la réponse, il attend **Entrée** pour passer à la question suivante.
 
 ## Clavier
 
-`1`–`4` répondre A à D · `Entrée` suivant · `T` +10 secondes · `I` indice · `J` joker 50/50 · `A` / `L` buzzer équipe 1 / équipe 2 · `S` passer la question · `Z` annuler · `R` relire la question · `V` couper/remettre la voix · `F` plein écran · `P` ou `Échap` pause
+`1`–`4` répondre A à D · `Entrée` suivant · `T` +10 secondes · `I` indice · `J` joker 50/50 · `A` / `L` / `Q` / `M` buzzer des équipes 1 à 4 · `S` passer la question · `Z` annuler · `R` relire la question · `V` couper/remettre la voix · `F` plein écran · `P` ou `Échap` pause
 
 **Annuler** (`Z`) revient en arrière sur la question en cours : mauvais clic, mauvais buzz, joker… **Passer** (`S`) affiche la réponse sans donner de points, par exemple si personne ne buzze.
 
@@ -56,7 +56,7 @@ Bouton **📺 Vue animateur** dans le menu ou la pause. Elle s'ouvre dans une no
 
 ## Réglages
 
-`js/config.js` : durée du chrono, points, longueur des manches, touches du buzzer, couleurs et noms par défaut des équipes, nombre de lanternes à allumer.
+`js/config.js` : durée du chrono, points, longueur des manches, touches du buzzer, nombre maximum d'équipes et couleurs proposées, nombre de lanternes à allumer.
 
 ## Crédits
 

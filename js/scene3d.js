@@ -37,6 +37,7 @@ const Scene3D = (() => {
   let host = null;      // l'animateur : { group, uniforms, anim } ou { group, mixer, actions, current, backAt }
   let hemi = null;
   let activeTeam = null;
+  let teamColors = [];   // couleur de chaque équipe (THREE.Color)
   let ready = false;
   let lastTick = 0;
 
@@ -865,8 +866,10 @@ const Scene3D = (() => {
 
   function updatePodiums(now) {
     const pulse = 0.75 + Math.sin(now / 250) * 0.25;
+    const shared = teamColors.length > 2;
     podiums.forEach((p, i) => {
-      const on = activeTeam === i;
+      const on = shared ? activeTeam != null : activeTeam === i;
+      if (shared && on) p.color.copy(teamColors[activeTeam]);
       p.topMat.emissive.copy(p.color).multiplyScalar(on ? pulse : 0.12);
       p.light.intensity = on ? 1.4 * pulse : 0;
       const g = p.lamp.glassMat;
@@ -1126,12 +1129,15 @@ const Scene3D = (() => {
 
     isReady: () => ready,
 
-    // Mode équipe : teams = [{ color }, { color }] ou null pour masquer les podiums.
+    // Mode équipe : teams = [{ color }, …] ou null pour masquer les lanternes.
+    // À 2 équipes, chaque lanterne est celle d'une équipe ; à 3 ou 4, les deux
+    // lanternes prennent la couleur de l'équipe qui répond.
     setTeams(teams) {
       if (!ready) return;
+      teamColors = teams ? teams.map((t) => new THREE.Color(t.color)) : [];
       podiums.forEach((p, i) => {
         p.group.visible = !!teams;
-        if (teams) p.color.set(teams[i].color);
+        if (teams && teams.length === 2) p.color.copy(teamColors[i]);
       });
       activeTeam = null;
     },
