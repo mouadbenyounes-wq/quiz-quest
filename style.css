@@ -1883,3 +1883,7 @@ body:has(.team-screen) #fullscreen-toggle { top: auto; bottom: 16px; }
   .team-top.many .team-card-score { grid-column: 1; grid-row: auto; }
   .team-top.many > .team-center { grid-column: 3; grid-row: 1; order: 0; }
 }
+
+/* Choix des participants sur la scène (fille / garçon, à gauche et à droite) */
+.char-pick { text-align: center; }
+.char-pick .hint { margin: 0 0 4px; }

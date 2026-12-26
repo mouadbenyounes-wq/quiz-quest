@@ -114,6 +114,7 @@ function defaultSetup() {
     level: 'mix',
     perTeam: CONFIG.TEAM_QUESTIONS_OPTIONS[1],
     timeMode: 'normal',
+    characters: ['garcon', 'fille'],   // participants sur la scène : gauche, droite
     rounds: { vraifaux: true, quisuisje: true, buzzer: true, finale: true }
   };
 }
@@ -130,6 +131,8 @@ function loadSetup() {
         teams.push({ ...t, color: ok ? t.color : freeColor(teams), players: t.players || [] });
       });
       saved.teams = teams;
+      const okKinds = Array.isArray(saved.characters) && saved.characters.length === 2 && saved.characters.every((k) => k === 'fille' || k === 'garcon');
+      if (!okKinds) saved.characters = d.characters;
       return { ...d, ...saved, theme: THEMES[saved.theme] && !THEMES[saved.theme].hidden ? saved.theme : d.theme, rounds: { ...d.rounds, ...saved.rounds } };
     }
   } catch (e) { /* réglages illisibles : on repart des valeurs par défaut */ }
@@ -508,9 +511,11 @@ function buzz(teamIndex) {
   const p = m.players[teamIndex];
   m.message = { type: 'info', text: `🔔 ${p ? p.name + ' (' + m.teams[teamIndex].name + ')' : m.teams[teamIndex].name} a buzzé !` };
   SoundEngine.buzz();
-  if (Scene3D.isReady()) Scene3D.setActiveTeam(teamIndex);
+  if (Scene3D.isReady()) { Scene3D.press(teamIndex); Scene3D.setActiveTeam(teamIndex); }
   startTimer();
 }
+
+const VERDICT_DELAY = 550;   // ms entre l'appui sur le buzzer et le son du verdict
 
 function answer(index) {
   const m = state.match;
@@ -526,6 +531,14 @@ function answer(index) {
   const team = m.teams[m.answering];
   const q = m.question;
   m.lastSelected = index;
+  // Le participant appuie sur son buzzer pour donner la réponse (déjà fait
+  // quand il a buzzé) ; le verdict tombe juste après le « buzz ».
+  const pressed = index >= 0 && !(round.kind === 'buzzer' && m.phase === 'answer');
+  if (pressed) {
+    SoundEngine.buzz();
+    if (Scene3D.isReady()) Scene3D.press(m.answering);
+  }
+  const later = (fn) => (pressed ? setTimeout(fn, VERDICT_DELAY) : fn());
 
   if (index === q.answer) {
     const pts = m.phase === 'steal' ? round.steal(m) : round.points(m);
@@ -533,20 +546,27 @@ function answer(index) {
     team.correct++;
     const cheer = CHEERS[Math.floor(Math.random() * CHEERS.length)];
     m.message = { type: 'ok', text: `${cheer} ${team.name} ! +${pts} point${pts > 1 ? 's' : ''}` };
-    SoundEngine.correct();
+    const okTeam = m.answering;
+    later(() => {
+      SoundEngine.correct();
+      SoundEngine.applause();
+      if (Scene3D.isReady()) Scene3D.verdict(okTeam, true);
+    });
     if (m.lit < m.goal) {
       m.lit++;
       if (Scene3D.isReady()) Scene3D.setHallLanterns(m.goal, m.lit);
-      setTimeout(() => SoundEngine.lantern(), 350);
+      setTimeout(() => SoundEngine.lantern(), 350 + (pressed ? VERDICT_DELAY : 0));
     }
-    if (Scene3D.isReady()) Scene3D.react('happy');
+    if (Scene3D.isReady()) { Scene3D.react('happy'); Scene3D.cheer('happy', m.answering); }
     Voice.sayLine('correct', 700);
     reveal();
     return;
   }
 
-  if (!wasTimedOut || index >= 0) SoundEngine.wrong(); // déjà joué quand le chrono est arrivé à zéro
-  if (Scene3D.isReady()) Scene3D.react('sad');
+  const wrongTeam = m.answering;
+  if (!wasTimedOut || index >= 0) later(() => SoundEngine.wrong()); // déjà joué quand le chrono est arrivé à zéro
+  if (index >= 0) later(() => { if (Scene3D.isReady()) Scene3D.verdict(wrongTeam, false); });
+  if (Scene3D.isReady()) { Scene3D.react('sad'); Scene3D.cheer('sad', m.answering); }
   const timeout = index < 0;
 
   if (m.phase === 'answer' && round.steal(m) > 0) {
@@ -672,6 +692,8 @@ function showResult() {
   if (Scene3D.isReady()) {
     Scene3D.setActiveTeam(null);
     Scene3D.react('finale');
+    const best = Math.max(...state.match.teams.map((t) => t.score));
+    Scene3D.cheer('finale', null, state.match.teams.map((t, i) => (t.score === best ? i : -1)).filter((i) => i >= 0));
   }
   render();
 }
@@ -922,6 +944,19 @@ function renderMenu() {
       <p class="field-label">Les équipes <span class="hint">(les prénoms sont facultatifs)</span></p>
       <div class="team-setup-row">${teamsHtml}</div>
       ${s.teams.length < CONFIG.MAX_TEAMS ? `<button class="player-add team-add" data-action="add-team">+ Ajouter une équipe</button>` : ''}
+
+      <div class="time-mode-select">
+        <p class="field-label">Sur la scène <span class="hint">(leurs habits prennent la couleur de l'équipe)</span></p>
+        <div class="menu-two-cols">
+          ${['À gauche', 'À droite'].map((label, side) => `<div class="char-pick" role="group" aria-label="${label}">
+            <p class="hint">${label}${s.teams.length === 2 ? ' (' + escapeHtml(s.teams[side].name) + ')' : ''}</p>
+            <div class="menu-toggle-row">
+              ${toggleBtn('set-character', `data-side="${side}" data-kind="fille"`, s.characters[side] === 'fille', '👧 Fille')}
+              ${toggleBtn('set-character', `data-side="${side}" data-kind="garcon"`, s.characters[side] === 'garcon', '👦 Garçon')}
+            </div>
+          </div>`).join('')}
+        </div>
+      </div>
 
       <div class="${hasLevels(s.theme) ? 'menu-two-cols' : ''}">
       <div class="time-mode-select">
@@ -1418,6 +1453,13 @@ function handleAction(action, data) {
       render();
       break;
     }
+    case 'set-character':
+      s.characters = s.characters.slice();
+      s.characters[Number(data.side)] = data.kind;
+      saveSetup();
+      if (Scene3D.isReady()) Scene3D.setCharacters(s.characters);
+      render();
+      break;
     case 'remove-player': s.teams[Number(data.team)].players.splice(Number(data.player), 1); saveSetup(); render(); break;
     case 'toggle-player-level': {
       const p = s.teams[Number(data.team)].players[Number(data.player)];
@@ -1513,6 +1555,7 @@ window.addEventListener('pagehide', () => { if (isPlaying()) saveMatch(); });
 render();
 
 if (Scene3D.isAvailable()) {
+  Scene3D.setCharacters(state.setup.characters);
   Scene3D.init(document.getElementById('scene3d-root')).then((ok) => {
     if (ok && state.match && state.screen !== 'menu') {
       Scene3D.setTeams(state.match.teams);

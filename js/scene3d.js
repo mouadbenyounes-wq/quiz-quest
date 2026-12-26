@@ -8,6 +8,8 @@
 // parole, salut, applaudissements, encouragement, victoire). Si elle ne se
 // charge pas, on prend presentateur.glb (sans squelette, animé en code) ;
 // et si rien ne se charge, la lanterne reste seule au centre.
+// De chaque côté, un participant (fille ou garçon, assets/participants/)
+// derrière son pupitre et son buzzer : voir « Participants et buzzers ».
 // Les lanternes sont construites en code ; le sol et les colonnes viennent
 // du pack CC0 "Mini Arena" de Kenney.
 //
@@ -22,7 +24,8 @@
 const Scene3D = (() => {
   const PACKS = {
     arena: 'assets/kenney-mini-arena/',
-    host: 'assets/presentateur/'
+    host: 'assets/presentateur/',
+    part: 'assets/participants/'
   };
 
   const GOLD = 0xd4a63a;
@@ -882,6 +885,341 @@ const Scene3D = (() => {
     });
   }
 
+  // ---------- Participants et buzzers ----------
+  // Une fille (abaya et hijab blancs) et un garçon (qamis blanc), créés avec
+  // Meshy AI, se tiennent à gauche et à droite, chacun derrière son buzzer
+  // (Meshy aussi). Le menu choisit qui est de quel côté. Le blanc de leurs
+  // habits et le dôme du buzzer prennent la couleur de leur équipe ; à 3 ou 4
+  // équipes, les deux prennent celle de l'équipe qui répond.
+  // Animations Meshy : attente, réflexion, joie, applaudissements, déception,
+  // victoire. L'appui sur le buzzer est fait en code (le bras côté centre va poser
+  // la main sur le dôme, qui s'enfonce et s'allume).
+  const PART_FILES = { fille: 'fille.glb', garcon: 'garcon.glb' };
+  const PART_H = () => tileSize * 1.45;
+  // Ils sont plus en avant sur la scène que le présentateur, chacun sur une
+  // petite estrade (RISER), entre la carte de son équipe et le présentateur,
+  // de trois quarts : tournés vers le centre sans être tout à fait de face.
+  // Les cotes laissent leur visage et le haut du pupitre entre les cartes des
+  // équipes (en haut) et les réponses (en bas).
+  const PART_Z = () => tileSize * 0.45;
+  const RISER = { h: 0.3, w: 0.72, d: 0.9, z: 0.1 };   // unités de tileSize
+  const PART_TURN = 0.32;
+  // Pupitre (unités de PART_H) : largeur, profondeur, hauteur, distance de son
+  // centre au participant. Son dos reste devant le corps : pas de collision.
+  const LECTERN = { w: 0.42, d: 0.17, h: 0.5, z: 0.27 };
+  // Buzzer devant la main du côté du présentateur (inner = sens de cette main en x local).
+  const BUZZ = { x: 0.07, z: 0.23, d: 0.16 };
+  const PART_CLIPS = {
+    idle: ['Idle'],
+    think: ['Idle'],
+    joy: ['Victory_Fist_Pump', 'victory', 'Happy_Sway_Standing'],
+    clap: ['Cheer_with_Both_Hands'],
+    sad: ['Shrug'],
+    win: ['Victory_Cheer']
+  };
+  const PART_MAX = { think: 4000, joy: 2600, clap: 2600, sad: 2200, win: 4500 };
+  const PRESS = { down: 260, hold: 220, up: 380 };
+  const VERDICT = { ok: new THREE.Color(0x2ecc40), ko: new THREE.Color(0xff2a2a), ms: 2600 };
+  let parts = [null, null];                      // gauche, droite
+  let partKinds = ['garcon', 'fille'];
+  let partX = 1.75;                              // en unités de tileSize, suit la largeur de l'écran
+  let partLoad = 0;                              // pour ignorer un chargement dépassé
+  let buzzerSrc = null;
+
+  // Le blanc des habits (peu saturé, clair) prend la couleur uTint ; uGlow allume
+  // ce même blanc (le dôme du buzzer quand on appuie). uFace : rectangle du
+  // visage (unités du fichier) laissé tel quel, pour ne pas colorer le blanc des yeux.
+  function tintable(mat, face) {
+    const u = { uTint: { value: new THREE.Color(1, 1, 1) }, uGlow: { value: 0 }, uFace: { value: face || new THREE.Vector4(0, 0, -1, -1) }, uFaceZ: { value: face ? face.z0 : 1e9 } };
+    mat.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, u);
+      sh.vertexShader = 'varying vec3 vRest;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vRest = position;');
+      sh.fragmentShader = 'varying vec3 vRest; uniform vec3 uTint; uniform float uGlow; uniform vec4 uFace; uniform float uFaceZ;\n'
+        + sh.fragmentShader
+          .replace('#include <map_fragment>', `#include <map_fragment>
+            vec3 base = diffuseColor.rgb;
+            float hi = max(base.r, max(base.g, base.b)), lo = min(base.r, min(base.g, base.b));
+            float whiteK = smoothstep(0.42, 0.68, hi) * (1.0 - smoothstep(0.08, 0.2, (hi - lo) / (hi + 0.001)));
+            vec2 fq = abs(vRest.xy - uFace.xy);
+            if (vRest.z > uFaceZ && fq.x < uFace.z && fq.y < uFace.w) whiteK = 0.0;
+            diffuseColor.rgb = mix(base, base * mix(vec3(1.0), uTint, 0.92), whiteK);`)
+          .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += uTint * whiteK * uGlow;');
+    };
+    return u;
+  }
+
+  function partBones(model) {
+    const b = {};
+    model.traverse((c) => {
+      if (!c.isBone) return;
+      const n = c.name.replace(/^mixamorig:?/, '');
+      if (!b[n]) b[n] = c;
+    });
+    return b;
+  }
+
+  async function buildPart(kind, side) {
+    const gltf = await loadGltf('part', PART_FILES[kind]);
+    const model = gltf.scene;
+    const H = PART_H();
+    const box = new THREE.Box3().setFromObject(model);
+    const size = new THREE.Vector3(); box.getSize(size);
+    const s = H / (size.y || 1);
+    let uniforms = null;
+    model.traverse((c) => {
+      if (!c.isMesh) return;
+      c.castShadow = true;
+      c.frustumCulled = false;
+      // visage : autour de l'os de la tête, dans la pose de base (unités du fichier)
+      let face = null;
+      if (c.isSkinnedMesh) {
+        const sk = c.skeleton, i = sk.bones.findIndex((bn) => /Head$/.test(bn.name));
+        if (i >= 0) {
+          const hp = new THREE.Vector3().setFromMatrixPosition(new THREE.Matrix4().copy(sk.boneInverses[i]).invert());
+          const hgt = size.y / model.scale.y;
+          face = new THREE.Vector4(hp.x, hp.y + hgt * 0.085, hgt * 0.075, hgt * 0.06);
+          face.z0 = hp.z + hgt * 0.02;
+        }
+      }
+      c.material = c.material.clone();
+      uniforms = tintable(c.material, face);
+    });
+    model.scale.setScalar(s);
+    const lift = RISER.h * tileSize;
+    model.position.y = -box.min.y * s + lift;
+    const group = new THREE.Group();
+    group.add(model);
+    // estrade en bois bordée d'or, sous le participant et son pupitre
+    const T = tileSize;
+    const riser = new THREE.Mesh(new THREE.BoxGeometry(RISER.w * T, lift, RISER.d * T),
+      new THREE.MeshStandardMaterial({ color: 0x5a3219, roughness: 0.7 }));
+    riser.position.set(0, lift / 2, RISER.z * T);
+    riser.castShadow = riser.receiveShadow = true;
+    group.add(riser);
+    const trim = new THREE.Mesh(new THREE.BoxGeometry(RISER.w * T * 1.02, T * 0.025, RISER.d * T * 1.02),
+      new THREE.MeshStandardMaterial({ color: GOLD, metalness: 0.6, roughness: 0.35, emissive: 0x3a2808 }));
+    trim.position.set(0, lift - T * 0.0125, RISER.z * T);
+    group.add(trim);
+    scene.add(group);
+    const mixer = new THREE.AnimationMixer(model);
+    const actions = {};
+    gltf.animations.forEach((clip) => { actions[clip.name] = mixer.clipAction(clip); });
+    const idle = actions.Idle || Object.values(actions)[0];
+    if (idle) idle.play();
+    const bones = partBones(model);
+    const p = {
+      kind, side, group, model, mixer, actions, current: idle, backAt: 0, uniforms, H, s, bones,
+      last: performance.now(), pressAt: 0, rest: 'idle',
+      // gauche de la scène : main gauche (vers le centre) ; droite : main droite
+      arm: side === 0 ? { upper: bones.LeftArm, fore: bones.LeftForeArm, hand: bones.LeftHand }
+        : { upper: bones.RightArm, fore: bones.RightForeArm, hand: bones.RightHand }
+    };
+    p.buzzer = buildBuzzer(group, H, side === 0 ? 1 : -1);
+    p.buzzer.group.position.y = lift;
+    placePart(p);
+    return p;
+  }
+
+  // Pupitre en bois devant le participant (panneau avant à la couleur de son
+  // équipe), avec le buzzer Meshy posé dessus, devant la main du côté du présentateur. Le
+  // participant se tient juste derrière, sans le toucher (voir LECTERN).
+  function buildBuzzer(parent, H, inner) {
+    const g = new THREE.Group();
+    const wood = new THREE.MeshStandardMaterial({ color: 0x6b3d1e, roughness: 0.6 });
+    const dark = new THREE.MeshStandardMaterial({ color: 0x4a2812, roughness: 0.65 });
+    const gold = new THREE.MeshStandardMaterial({ color: GOLD, metalness: 0.6, roughness: 0.35, emissive: 0x3a2808 });
+    const panelMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5, emissive: 0x000000 });
+    const L = LECTERN, w = L.w * H, d = L.d * H, h = L.h * H;
+    const add = (geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; g.add(m); return m; };
+    add(new THREE.BoxGeometry(w * 1.12, H * 0.035, d * 1.25), dark, 0, H * 0.0175, 0);          // socle
+    add(new THREE.BoxGeometry(w, h - H * 0.07, d), wood, 0, H * 0.035 + (h - H * 0.07) / 2, 0); // corps
+    add(new THREE.BoxGeometry(w * 0.8, h * 0.55, H * 0.012), panelMat, 0, h * 0.5, d / 2 + H * 0.006); // panneau d'équipe
+    [-1, 1].forEach((k) => add(new THREE.BoxGeometry(H * 0.012, h * 0.62, H * 0.016), gold, k * w * 0.42, h * 0.5, d / 2 + H * 0.008));
+    add(new THREE.BoxGeometry(w * 0.86, H * 0.012, H * 0.016), gold, 0, h * 0.5 + h * 0.31, d / 2 + H * 0.008);
+    add(new THREE.BoxGeometry(w * 0.86, H * 0.012, H * 0.016), gold, 0, h * 0.5 - h * 0.31, d / 2 + H * 0.008);
+    const top = add(new THREE.BoxGeometry(w * 1.1, H * 0.035, d * 1.2), dark, 0, h - H * 0.0175, 0); // plateau
+    top.castShadow = true;
+    const holder = new THREE.Group();
+    holder.position.set(inner * BUZZ.x * H, h, BUZZ.z * H - L.z * H);
+    g.add(holder);
+    let uniforms = null;
+    if (buzzerSrc) {
+      const b = buzzerSrc.clone(true);
+      const box = new THREE.Box3().setFromObject(b);
+      const sz = new THREE.Vector3(); box.getSize(sz);
+      const k = (H * BUZZ.d) / (Math.max(sz.x, sz.z) || 1);
+      b.scale.setScalar(k);
+      const c = new THREE.Vector3(); box.getCenter(c);
+      b.position.set(-c.x * k, -box.min.y * k, -c.z * k);
+      b.traverse((m) => {
+        if (!m.isMesh) return;
+        m.castShadow = true;
+        m.material = m.material.clone();
+        uniforms = tintable(m.material, null);
+      });
+      holder.add(b);
+    }
+    const light = new THREE.PointLight(0xffffff, 0, H * 1.2, 2);
+    light.position.y = H * 0.2;
+    holder.add(light);
+    g.position.set(0, 0, L.z * H);
+    parent.add(g);
+    return { group: g, top: holder, uniforms, light, panelMat, glow: 0, inner };
+  }
+
+  function placePart(p) {
+    const sx = p.side === 0 ? -1 : 1;
+    p.group.position.set(sx * partX * tileSize, 0, PART_Z());
+    p.group.rotation.y = -sx * PART_TURN;
+  }
+
+  // La place des participants suit la largeur de l'image (beamer 16/9, 4/3…).
+  function fitParts() {
+    if (!camera) return;
+    const dist = camera.position.z - PART_Z();
+    const half = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * dist * camera.aspect / tileSize;
+    partX = Math.min(1.75, Math.max(1.4, half - 1.5));
+    parts.forEach((p) => p && placePart(p));
+  }
+
+  function partColor(p) {
+    if (!teamColors.length) return null;
+    if (teamColors.length === 2) return teamColors[p.side];
+    return activeTeam != null ? teamColors[activeTeam] : null;
+  }
+
+  function playPart(p, type) {
+    const names = (PART_CLIPS[type] || []).filter((n) => p.actions[n]);
+    const next = names.length ? p.actions[names[Math.floor(Math.random() * names.length)]] : null;
+    if (!next) return;
+    next.reset();
+    next.setLoop(THREE.LoopOnce, 1);
+    next.clampWhenFinished = true;
+    next.enabled = true;
+    next.setEffectiveWeight(1);
+    next.play();
+    if (p.current && p.current !== next) next.crossFadeFrom(p.current, 0.3, false);
+    p.current = next;
+    p.backAt = performance.now() + Math.min(PART_MAX[type] || 3000, next.getClip().duration * 1000);
+  }
+
+  function partRest(p) {
+    const names = (PART_CLIPS[p.rest] || PART_CLIPS.idle).filter((n) => p.actions[n]);
+    return p.actions[names[0]] || p.actions.Idle;
+  }
+
+  const PP = new THREE.Vector3(), PE = new THREE.Vector3(), PT = new THREE.Vector3();
+  const PA = new THREE.Vector3(), PB = new THREE.Vector3();
+  const PQ = new THREE.Quaternion(), PW = new THREE.Quaternion(), PPQ = new THREE.Quaternion();
+  // Appui : la main du côté du présentateur descend sur le dôme (petit IK sur le bras et l'avant-bras).
+  function pressArm(p, w) {
+    const { upper, fore, hand } = p.arm;
+    if (!upper || !fore || !hand || w <= 0) return;
+    PT.set(0, 0, 0);
+    p.buzzer.top.localToWorld(PT.setY(p.H * BUZZ.d * 0.55 + p.H * 0.05 * (1 - w)));
+    const chain = [fore, upper];
+    const anim = chain.map((b) => b.quaternion.clone());
+    for (let it = 0; it < 8; it++) {
+      for (const b of chain) {
+        b.updateMatrixWorld(true);
+        b.getWorldPosition(PP);
+        hand.getWorldPosition(PE);
+        PA.subVectors(PE, PP).normalize();
+        PB.subVectors(PT, PP).normalize();
+        PQ.setFromUnitVectors(PA, PB);
+        b.getWorldQuaternion(PW);
+        b.parent.getWorldQuaternion(PPQ);
+        b.quaternion.copy(PPQ.invert().multiply(PQ).multiply(PW));
+      }
+    }
+    chain.forEach((b, i) => b.quaternion.copy(anim[i].slerp(b.quaternion, w)));
+    // le buste se penche un peu vers le buzzer
+    if (p.bones.Spine1) p.bones.Spine1.rotateX(0.12 * w);
+  }
+
+  function updateParts(now) {
+    for (const p of parts) {
+      if (!p) continue;
+      const dt = Math.min((now - p.last) / 1000, 0.1);
+      p.last = now;
+      if (now >= p.backAt) {
+        const rest = partRest(p);
+        if (rest && p.current !== rest) {
+          rest.reset();
+          rest.setLoop(THREE.LoopRepeat, Infinity);
+          rest.enabled = true;
+          rest.setEffectiveWeight(1);
+          rest.play();
+          if (p.current) rest.crossFadeFrom(p.current, 0.4, false);
+          p.current = rest;
+        }
+      }
+      p.mixer.update(dt);
+      // appui sur le buzzer
+      let w = 0;
+      if (p.pressAt) {
+        const t = now - p.pressAt, { down, hold, up } = PRESS;
+        const ease = (x) => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
+        w = t < down ? ease(t / down) : t < down + hold ? 1 : ease(1 - (t - down - hold) / up);
+        if (t >= down && !p.buzzer.hit) { p.buzzer.hit = true; p.buzzer.glow = 1; }
+        if (t > down + hold + up) p.pressAt = 0;
+      }
+      pressArm(p, w);
+      // le dôme s'enfonce sous la main, puis reste allumé un moment
+      const b = p.buzzer;
+      b.top.scale.y = 1 - 0.12 * Math.max(0, w * 2 - 1);
+      b.glow = Math.max(0, b.glow - dt * 0.7);
+      const col = partColor(p);
+      const on = col && activeTeam != null && (teamColors.length === 2 ? activeTeam === p.side : true);
+      const tint = col || WHITE;
+      p.uniforms && p.uniforms.uTint.value.lerp(tint, Math.min(1, dt * 6));
+      // Verdict : le dôme devient vert (juste) ou rouge (faux) et brille un moment.
+      const v = b.verdict && now < b.verdict.until ? b.verdict : null;
+      if (b.verdict && !v) b.verdict = null;
+      const domeTint = v ? v.color : tint;
+      const flash = v ? 0.9 + 0.5 * Math.max(0, 1 - (now - v.at) / 600) + Math.sin(now / 140) * 0.15 : 0;
+      if (b.uniforms) {
+        b.uniforms.uTint.value.lerp(domeTint, Math.min(1, dt * (v ? 20 : 6)));
+        b.uniforms.uGlow.value = v ? flash : 0.15 + (on ? 0.25 + Math.sin(now / 250) * 0.1 : 0) + b.glow * 1.2;
+      }
+      b.panelMat.color.copy(tint);
+      b.panelMat.emissive.copy(tint).multiplyScalar(on ? 0.35 + Math.sin(now / 250) * 0.1 : 0.08);
+      b.light.color.copy(domeTint);
+      b.light.intensity = v ? flash * 1.1 : b.glow * 2.2 + (on ? 0.35 : 0);
+    }
+  }
+
+  async function buildParts() {
+    const load = ++partLoad;
+    if (!buzzerSrc) {
+      try { buzzerSrc = (await loadGltf('part', 'buzzer.glb')).scene; } catch (err) { console.warn('Scene3D: buzzer non chargé', err); }
+    }
+    const built = await Promise.all(partKinds.map((k, side) => buildPart(k, side).catch((err) => {
+      console.warn('Scene3D: participant non chargé', k, err);
+      return null;
+    })));
+    if (load !== partLoad) { built.forEach((p) => p && scene.remove(p.group)); return; }
+    parts.forEach((p) => p && scene.remove(p.group));
+    parts = built;
+    // La lanterne de l'équipe se pose sur le coin du pupitre (sa table ronde disparaît).
+    podiums.forEach((pd, side) => {
+      const p = parts[side];
+      const k = 0.55;
+      pd.group.children.forEach((c) => { if (c.isMesh) c.visible = !p; });
+      if (!p) { scene.add(pd.group); pd.group.position.set((side ? 1 : -1) * tileSize * 1.6, 0, tileSize * 0.2); pd.group.scale.setScalar(1); pd.group.rotation.set(0, 0, 0); return; }
+      p.buzzer.group.add(pd.group);
+      pd.group.position.set(-p.buzzer.inner * LECTERN.w * p.H * 0.33, LECTERN.h * p.H - tileSize * 0.2 * k, -LECTERN.d * p.H * 0.1);
+      pd.group.rotation.set(0, 0, 0);
+      pd.group.scale.setScalar(k);
+    });
+    const visible = podiums.length && podiums[0].group.visible;
+    parts.forEach((p) => { if (p) p.group.visible = visible; });
+    fitParts();
+  }
+
+  // Côté (0 gauche, 1 droite) du participant qui joue pour l'équipe i.
+  const sideOf = (i) => (i == null ? null : i % 2);
+
   // ---------- Décor ----------
 
   // Mur à arches brisées, claveaux rouges et crème, frise d'étoiles et merlons.
@@ -1005,7 +1343,7 @@ const Scene3D = (() => {
     for (let i = 0; i < 4; i++) hallSlots.push([-edge + ((i + 0.5) * 2 * edge) / 4, -edge + tileSize * 0.35]);
     for (let k = 0; k < 6; k++) {
       const z = -edge + tileSize * (0.9 + k * 0.75);
-      hallSlots.push([-edge + tileSize * 0.35, z], [edge - tileSize * 0.35, z]);
+      hallSlots.push([-edge + tileSize * 0.2, z], [edge - tileSize * 0.2, z]);
     }
 
     // Ciel étoilé + croissant de lune derrière les arcades
@@ -1066,6 +1404,7 @@ const Scene3D = (() => {
     updateLantern(now);
     updateHost(now);
     updatePodiums(now);
+    updateParts(now);
     updateHallLanterns(now);
     renderer.render(scene, camera);
   }
@@ -1076,6 +1415,7 @@ const Scene3D = (() => {
     if (!w || !h) return;
     camera.aspect = w / h;
     applyViewShift();
+    fitParts();
     renderer.setSize(w, h);
   }
 
@@ -1117,6 +1457,7 @@ const Scene3D = (() => {
 
         lantern = buildLantern(0x4fc3f7);
         try { await buildHost(); } catch (err) { console.warn('Scene3D: animateur non chargé, la lanterne reste seule', err); }
+        await buildParts();
       } catch (err) {
         console.error('Scene3D: échec du chargement des modèles', err);
         return false;
@@ -1139,10 +1480,53 @@ const Scene3D = (() => {
         p.group.visible = !!teams;
         if (teams && teams.length === 2) p.color.copy(teamColors[i]);
       });
+      parts.forEach((p) => { if (p) { p.group.visible = !!teams; p.rest = 'idle'; } });
       activeTeam = null;
     },
 
-    setActiveTeam(i) { activeTeam = i; },
+    // L'équipe dont c'est le tour : son participant réfléchit, les autres attendent.
+    setActiveTeam(i) {
+      activeTeam = i;
+      const side = teamColors.length === 2 ? sideOf(i) : null;
+      parts.forEach((p) => { if (p) p.rest = i != null && (side == null || side === p.side) ? 'think' : 'idle'; });
+    },
+    // Côtés des participants : ['garcon', 'fille'] = garçon à gauche, fille à droite.
+    setCharacters(kinds) {
+      if (!kinds || kinds.join() === partKinds.join()) return;
+      partKinds = kinds.slice(0, 2);
+      if (ready) buildParts();
+    },
+    // L'équipe i appuie sur son buzzer.
+    press(i) {
+      const p = parts[sideOf(i)];
+      if (!p) return;
+      p.pressAt = performance.now();
+      p.buzzer.hit = false;
+      p.backAt = 0;
+    },
+    // Verdict sur le buzzer de l'équipe i : vert si ok, rouge sinon.
+    verdict(i, ok) {
+      const p = parts[sideOf(i)];
+      if (!p) return;
+      const at = performance.now();
+      p.buzzer.verdict = { color: ok ? VERDICT.ok : VERDICT.ko, at, until: at + VERDICT.ms };
+    },
+    // Réaction des participants : 'happy' / 'sad' pour l'équipe i (après l'appui),
+    // 'finale' avec la liste des équipes gagnantes.
+    cheer(type, i, winners) {
+      const delay = (p) => Math.max(0, p.pressAt ? p.pressAt + PRESS.down + PRESS.hold + PRESS.up - performance.now() : 0);
+      parts.forEach((p) => {
+        if (!p) return;
+        let t = null;
+        if (type === 'finale') {
+          const mine = teamColors.length === 2 ? [p.side] : [0, 1, 2, 3].filter((k) => sideOf(k) === p.side);
+          t = winners && winners.some((w) => mine.includes(w)) ? 'win' : 'clap';
+        } else if (sideOf(i) === p.side) t = type === 'happy' ? 'joy' : 'sad';
+        else if (type === 'happy' && teamColors.length === 2) t = 'clap';
+        p.rest = 'idle';
+        if (t) setTimeout(() => playPart(p, t), delay(p));
+      });
+    },
     setClearTop(px) { clearTop = px; },
     // Téléphone couché : l'animateur se tient à gauche, les questions sont à droite.
     setHostAt(x) {
