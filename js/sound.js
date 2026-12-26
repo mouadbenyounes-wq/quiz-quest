@@ -33,9 +33,9 @@ const SoundEngine = (() => {
   // Si un fichier ne se lit pas, on garde le son synthétisé.
   const SAMPLES = {
     buzzer: ['buzzer'],
-    applause: ['applaudissements_1', 'applaudissements_2'],
-    correct: ['bonne_reponse_1', 'bonne_reponse_2'],
-    wrong: ['mauvaise_reponse_1', 'mauvaise_reponse_2']
+    applause: ['applaudissements'],
+    correct: ['bonne_reponse'],
+    wrong: ['mauvaise_reponse']
   };
   const VOLUME = { buzzer: 0.7, applause: 0.55, correct: 0.6, wrong: 0.5 };
   function sample(kind, fallback) {
