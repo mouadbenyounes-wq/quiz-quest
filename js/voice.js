@@ -36,7 +36,9 @@ const Voice = (() => {
       talk(false);
       if (onEnd) onEnd();
     };
-    a.onplaying = () => { if (audio === a) talk(true); };
+    // Les répliques des participants (enfant_…) ne font pas parler le présentateur.
+    const host = !id.startsWith('enfant_');
+    a.onplaying = () => { if (audio === a && host) talk(true); };
     a.onended = a.onerror = end;
     a.onpause = () => { if (audio === a && !a.ended) talk(false); };
     timer = setTimeout(() => { if (audio === a) a.play().catch(end); }, delay);
@@ -90,6 +92,8 @@ const Voice = (() => {
 
   return {
     say,
+    sayAll,
+    choiceId,
     sayLine,
     stop,
     sayText: (text, delay) => say(idFor(text), delay),

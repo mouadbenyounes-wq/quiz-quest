@@ -463,7 +463,7 @@ function remember() {
 
 function undo() {
   const m = state.match;
-  if (state.screen !== 'match' || state.paused || !m.undo.length) return;
+  if (state.screen !== 'match' || state.paused || !m.undo.length || m.phase === 'announce') return;
   const snap = JSON.parse(m.undo.pop());
   // Même tour de réponse (joker, score…) : le chrono continue là où il en est.
   const sameTurn = snap.phase === m.phase && snap.answering === m.answering && !m.timedOut;
@@ -488,6 +488,11 @@ function resumeMatch() {
   const saved = loadSavedMatch();
   if (!saved) return;
   state.match = { ...saved.match, used: new Set(saved.match.used) };
+  if (state.match.phase === 'announce' && state.match.pending) {
+    state.match.phase = state.match.pending.phase;
+    state.match.pending = null;
+    state.match.lastSelected = null;
+  }
   state.screen = saved.screen;
   state.timeLeft = saved.timeLeft;
   state.timerMax = saved.timerMax;
@@ -515,7 +520,30 @@ function buzz(teamIndex) {
   startTimer();
 }
 
-const VERDICT_DELAY = 550;   // ms entre l'appui sur le buzzer et le son du verdict
+// Une réponse se joue en deux temps :
+// 1. l'annonce : le participant appuie sur son buzzer (le chrono s'arrête), dit sa
+//    lettre, le présentateur répète la réponse choisie et fait durer le suspense ;
+// 2. le verdict : le buzzer s'allume en vert ou en rouge, son, points, explication.
+// Entrée (Suivant) pendant l'annonce passe directement au verdict.
+const ANNOUNCE_MIN = 1600;   // durée minimale de l'annonce (voix coupée…)
+const ANNOUNCE_GAP = 450;    // silence entre la fin de l'annonce et le verdict
+let announceToken = 0;
+
+// Fichiers de l'annonce : la lettre dite par le participant (fille ou garçon selon
+// son côté), « Vous avez choisi… », la réponse lue par le présentateur, le suspense.
+function announceIds(index) {
+  const m = state.match;
+  const q = m.question;
+  const kind = (state.setup.characters || [])[m.answering % 2] === 'fille' ? 'fille' : 'garcon';
+  const vf = q.choices.length === 2 && q.choices[0] === 'Vrai' && q.choices[1] === 'Faux';
+  const pick = (name, n) => name + '_' + (1 + Math.floor(Math.random() * n));
+  if (vf) {
+    const word = index === 0 ? 'vrai' : 'faux';
+    return ['enfant_' + kind + '_' + word, 'dit_' + word, pick('suspense', 3)];
+  }
+  const letter = 'abcd'[index];
+  return ['enfant_' + kind + '_' + letter, pick('choisi', 3), 'lettre_' + letter, Voice.choiceId(q.choices[index]), pick('suspense', 3)];
+}
 
 function answer(index) {
   const m = state.match;
@@ -524,6 +552,42 @@ function answer(index) {
   if (m.disabled.includes(index) || m.hidden.includes(index)) return;
   remember();
   stopTimer();
+  if (index < 0) { verdict(index, m.phase); return; } // temps écoulé : pas d'annonce
+
+  const round = currentRound();
+  m.timedOut = false;
+  m.lastSelected = index;
+  m.pending = { index, phase: m.phase };
+  m.phase = 'announce';
+  m.message = { type: 'info', text: `🔒 ${m.teams[m.answering].name} répond ${'ABCD'[index]}…` };
+  // Le participant appuie sur son buzzer (déjà fait s'il vient de buzzer).
+  if (!(round.kind === 'buzzer' && m.pending.phase === 'answer')) {
+    SoundEngine.buzz();
+    if (Scene3D.isReady()) Scene3D.press(m.answering);
+  }
+  render();
+  const token = ++announceToken;
+  const t0 = performance.now();
+  Voice.sayAll(announceIds(index), 450, () => {
+    const wait = Math.max(ANNOUNCE_GAP, ANNOUNCE_MIN - (performance.now() - t0));
+    setTimeout(() => { if (token === announceToken) finishAnnounce(); }, wait);
+  });
+}
+
+// Fin de l'annonce (ou l'animateur appuie sur Suivant) : on donne le verdict.
+function finishAnnounce() {
+  const m = state.match;
+  if (!m || state.screen !== 'match' || state.paused || m.phase !== 'announce') return;
+  announceToken++;
+  Voice.stop();
+  const { index, phase } = m.pending;
+  m.pending = null;
+  verdict(index, phase);
+}
+
+function verdict(index, phase) {
+  const m = state.match;
+  m.phase = phase;
   const wasTimedOut = m.timedOut;
   m.timedOut = false;
 
@@ -531,14 +595,7 @@ function answer(index) {
   const team = m.teams[m.answering];
   const q = m.question;
   m.lastSelected = index;
-  // Le participant appuie sur son buzzer pour donner la réponse (déjà fait
-  // quand il a buzzé) ; le verdict tombe juste après le « buzz ».
-  const pressed = index >= 0 && !(round.kind === 'buzzer' && m.phase === 'answer');
-  if (pressed) {
-    SoundEngine.buzz();
-    if (Scene3D.isReady()) Scene3D.press(m.answering);
-  }
-  const later = (fn) => (pressed ? setTimeout(fn, VERDICT_DELAY) : fn());
+  const later = (fn) => fn();
 
   if (index === q.answer) {
     const pts = m.phase === 'steal' ? round.steal(m) : round.points(m);
@@ -555,7 +612,7 @@ function answer(index) {
     if (m.lit < m.goal) {
       m.lit++;
       if (Scene3D.isReady()) Scene3D.setHallLanterns(m.goal, m.lit);
-      setTimeout(() => SoundEngine.lantern(), 350 + (pressed ? VERDICT_DELAY : 0));
+      setTimeout(() => SoundEngine.lantern(), 350);
     }
     if (Scene3D.isReady()) { Scene3D.react('happy'); Scene3D.cheer('happy', m.answering); }
     Voice.sayLine('correct', 700);
@@ -670,6 +727,7 @@ function next() {
   if (state.paused) return;
   if (state.screen === 'roundintro') { startQuestion(); return; }
   if (state.screen !== 'match') return;
+  if (m.phase === 'announce') { finishAnnounce(); return; }
   if (m.timedOut) { answer(-1); return; }
   if (m.phase === 'missed') { startSteal(); return; }
   if (m.phase !== 'reveal') return;
@@ -806,7 +864,10 @@ function togglePause() {
   // Couper la lecture en cours : le chrono repart à la reprise.
   if (state.paused) { stopTimer(); Voice.stop(); if (state.match) state.match.reading = false; }
   render();
-  if (!state.paused) runTimer();
+  if (!state.paused) {
+    if (state.match && state.match.phase === 'announce') { finishAnnounce(); return; }
+    runTimer();
+  }
 }
 
 function quitToMenu() {
@@ -1085,12 +1146,13 @@ function renderMatch() {
     const hidden = m.hidden.includes(i);
     if (off) cls += ' wrong';
     if (hidden) cls += ' hidden-choice';
+    if (m.phase === 'announce' && i === m.lastSelected) cls += ' locked';
     if (revealed) {
       if (i === q.answer) cls += ' correct';
       else if (i === m.lastSelected) cls += ' wrong';
       else cls += ' faded';
     }
-    const disabled = revealed || off || hidden || m.phase === 'buzz' || m.phase === 'missed';
+    const disabled = revealed || off || hidden || m.phase === 'buzz' || m.phase === 'missed' || m.phase === 'announce';
     return `<button class="${cls}" data-action="answer" data-index="${i}" ${disabled ? 'disabled' : ''}>
       <span class="choice-key">${'ABCD'[i]}</span>${escapeHtml(c)}
     </button>`;
@@ -1106,6 +1168,7 @@ function renderMatch() {
   if (revealed) nextBtn = last ? 'Voir les résultats 🏆' : 'Question suivante ▶';
   else if (m.phase === 'missed') nextBtn = `Donner la main à ${escapeHtml(m.teams[nextTeam(m.answering)].name)} ▶`;
   else if (m.timedOut) nextBtn = 'Continuer ▶';
+  else if (m.phase === 'announce') nextBtn = 'Voir la réponse ▶';
   const actions = [
     m.undo.length && (revealed || m.phase === 'missed') ? '<button class="btn-secondary team-undo" data-action="undo" title="Revenir en arrière (touche Z)">↩ Annuler</button>' : '',
     nextBtn ? `<button class="btn-primary team-next" data-action="next">${nextBtn}</button>` : '',

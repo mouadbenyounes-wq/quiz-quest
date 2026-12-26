@@ -90,7 +90,7 @@
         ${q.clues ? `<button data-a="clue" ${answering && s.phase === 'answer' && s.cluesShown < q.clues.length ? '' : 'disabled'}>Indice suivant <kbd>I</kbd></button>` : ''}
         <button data-a="joker" ${!s.paused && s.canJoker ? '' : 'disabled'}>Joker 50/50 <kbd>J</kbd></button>
         <button data-a="add-time" ${answering && s.timeLeft != null ? '' : 'disabled'}>+10 s <kbd>T</kbd></button>
-        <button class="primary" data-a="next" ${!s.paused && (s.phase === 'reveal' || s.phase === 'missed' || s.timedOut) ? '' : 'disabled'}>${s.phase === 'missed' ? `Donner la main à ${esc(s.teams[(s.answering + 1) % s.teams.length].name)}` : 'Suivant'} <kbd>Entrée</kbd></button>
+        <button class="primary" data-a="next" ${!s.paused && (s.phase === 'reveal' || s.phase === 'missed' || s.phase === 'announce' || s.timedOut) ? '' : 'disabled'}>${s.phase === 'missed' ? `Donner la main à ${esc(s.teams[(s.answering + 1) % s.teams.length].name)}` : s.phase === 'announce' ? 'Voir la réponse' : 'Suivant'} <kbd>Entrée</kbd></button>
         <button data-a="toggle-pause">${s.paused ? 'Reprendre' : 'Pause'}</button>
         <button data-a="skip" ${s.paused || s.phase === 'reveal' ? 'disabled' : ''}>Passer la question <kbd>S</kbd></button>
         <button data-a="undo" ${s.paused || !s.canUndo ? 'disabled' : ''}>↩ Annuler <kbd>Z</kbd></button>

@@ -846,6 +846,17 @@ h1, h2 {
   background: rgba(229, 57, 53, 0.18);
 }
 
+/* Réponse donnée, en attente du verdict */
+.choice-btn.locked {
+  border-color: #ffd54f;
+  background: rgba(255, 213, 79, 0.2);
+  animation: locked-pulse 0.9s ease-in-out infinite alternate;
+}
+@keyframes locked-pulse {
+  from { box-shadow: 0 0 0 0 rgba(255, 213, 79, 0.0); }
+  to { box-shadow: 0 0 18px 2px rgba(255, 213, 79, 0.55); }
+}
+
 .dmg-float {
   position: absolute;
   top: -10px;
