@@ -461,6 +461,9 @@ function remember() {
   const m = state.match;
   const snap = { timeLeft: state.timeLeft, timerMax: state.timerMax };
   UNDO_FIELDS.forEach((k) => { snap[k] = m[k]; });
+  // Pendant l'annonce (ex. un point corrigé) : on reviendrait au moment de répondre,
+  // pas dans une annonce sans réponse en attente (le jeu resterait bloqué).
+  if (m.phase === 'announce' && m.pending) { snap.phase = m.pending.phase; snap.lastSelected = null; }
   m.undo.push(JSON.stringify(snap));
 }
 
@@ -592,6 +595,7 @@ function finishAnnounce() {
   if (!m || state.screen !== 'match' || state.paused || m.phase !== 'announce') return;
   announceToken++;
   Voice.stop();
+  if (!m.pending) { m.phase = 'answer'; render(); runTimer(); return; } // par sécurité : jamais bloqué
   const { index, phase } = m.pending;
   m.pending = null;
   verdict(index, phase);
