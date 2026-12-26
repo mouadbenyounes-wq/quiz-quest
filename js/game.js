@@ -497,6 +497,14 @@ function resumeMatch() {
     state.match.lastSelected = null;
   }
   if (state.match.wheel && state.match.wheel.state === 'spinning') state.match.wheel.state = 'done';
+  // Couleurs et noms changés dans le menu entre-temps : le match repris les prend aussi.
+  const setupTeams = state.setup.teams;
+  if (setupTeams.length === state.match.teams.length) {
+    state.match.teams.forEach((t, i) => {
+      t.color = setupTeams[i].color;
+      t.name = (setupTeams[i].name || '').trim() || teamDefaultName(setupTeams[i].color);
+    });
+  }
   state.screen = saved.screen;
   state.timeLeft = saved.timeLeft;
   state.timerMax = saved.timerMax;
